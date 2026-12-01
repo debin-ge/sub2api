@@ -330,22 +330,32 @@ type UsageInfo struct {
 type ClaudeUsageWindow struct {
 	Utilization float64 `json:"utilization"`
 	ResetsAt    string  `json:"resets_at"`
+	// Present 表示上游响应里确实下发了该窗口对象（即使 resets_at 为 null）。
+	// 额度刚被重置（重置卡或窗口滚动）后上游常返回 {"utilization":0,"resets_at":null}，
+	// 这是一次明确的“已归零”观测，必须与“字段缺失”区分开，否则被动缓存会一直保留旧用量。
+	Present bool `json:"-"`
+}
+
+// UnmarshalJSON 记录窗口对象是否出现；JSON null 视为缺失。
+func (w *ClaudeUsageWindow) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return nil
+	}
+	type plain ClaudeUsageWindow
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*w = ClaudeUsageWindow(decoded)
+	w.Present = true
+	return nil
 }
 
 // ClaudeUsageResponse Anthropic API返回的usage结构
 type ClaudeUsageResponse struct {
-	FiveHour struct {
-		Utilization float64 `json:"utilization"`
-		ResetsAt    string  `json:"resets_at"`
-	} `json:"five_hour"`
-	SevenDay struct {
-		Utilization float64 `json:"utilization"`
-		ResetsAt    string  `json:"resets_at"`
-	} `json:"seven_day"`
-	SevenDaySonnet struct {
-		Utilization float64 `json:"utilization"`
-		ResetsAt    string  `json:"resets_at"`
-	} `json:"seven_day_sonnet"`
+	FiveHour       ClaudeUsageWindow `json:"five_hour"`
+	SevenDay       ClaudeUsageWindow `json:"seven_day"`
+	SevenDaySonnet ClaudeUsageWindow `json:"seven_day_sonnet"`
 	// Fable 专属 7d 窗口（对应响应头 7d_oi，claim 名为 seven_day_overage_included，
 	// 见 anthropic-ratelimit-unified-representative-claim 头）。上游 usage API
 	// 若不下发该字段，先读取 limits[]，仍缺失时 GetUsage 用被动采样回填。
@@ -510,7 +520,8 @@ func (s *AccountUsageService) getUsageForAccount(ctx context.Context, account *A
 	if account.CanGetUsage() {
 		var apiResp *ClaudeUsageResponse
 
-		// 1. 检查缓存（成功响应 3 分钟 / 错误响应 1 分钟）
+		// 1. 检查缓存（成功响应 3 分钟 / 错误响应 1 分钟）；管理员显式强制查询跳过成功缓存，
+		// 否则重置后立即查询会拿到重置前的响应并回写到被动缓存。错误负缓存仍保留以防 429 风暴。
 		if cached, ok := s.cache.apiCache.Load(accountID); ok {
 			if cache, ok := cached.(*apiUsageCache); ok {
 				age := time.Since(cache.timestamp)
@@ -518,7 +529,7 @@ func (s *AccountUsageService) getUsageForAccount(ctx context.Context, account *A
 					// 负缓存命中：返回缓存的错误，避免重试风暴
 					return nil, cache.err
 				}
-				if cache.response != nil && age < apiCacheTTL {
+				if cache.response != nil && age < apiCacheTTL && !forceProbe {
 					apiResp = cache.response
 				}
 			}
@@ -544,7 +555,7 @@ func (s *AccountUsageService) getUsageForAccount(ctx context.Context, account *A
 						if cache.err != nil && age < apiErrorCacheTTL {
 							return nil, cache.err
 						}
-						if cache.response != nil && age < apiCacheTTL {
+						if cache.response != nil && age < apiCacheTTL && !forceProbe {
 							return cache.response, nil
 						}
 					}
@@ -1142,11 +1153,14 @@ func buildPassiveUsageWindow(extra map[string]any, utilKey, resetKey string) *Us
 	var remaining int
 	if resetRaw > 0 {
 		t := time.Unix(int64(resetRaw), 0)
+		if !time.Now().Before(t) {
+			// 采样所属窗口已过重置时间 → 额度已重置，归零；与 5h 窗口
+			// （estimateSetupTokenUsage）和 Codex 快照的过期处理保持一致，
+			// 避免窗口滚动后在下一次真实请求前一直显示上个窗口的旧用量。
+			return &UsageProgress{}
+		}
 		resetAt = &t
 		remaining = int(time.Until(t).Seconds())
-		if remaining < 0 {
-			remaining = 0
-		}
 	}
 	return &UsageProgress{
 		Utilization:      util * 100,
@@ -1175,12 +1189,17 @@ func (s *AccountUsageService) syncActiveToPassive(ctx context.Context, account *
 		extraUpdates["passive_usage_7d_utilization"] = usage.SevenDay.Utilization / 100
 		if usage.SevenDay.ResetsAt != nil {
 			extraUpdates["passive_usage_7d_reset"] = usage.SevenDay.ResetsAt.Unix()
+		} else {
+			// 上游明确回报窗口未计时（额度已重置）：清掉上个窗口的重置时间。
+			extraUpdates["passive_usage_7d_reset"] = nil
 		}
 	}
 	if usage.SevenDayFable != nil {
 		extraUpdates["passive_usage_7d_oi_utilization"] = usage.SevenDayFable.Utilization / 100
 		if usage.SevenDayFable.ResetsAt != nil {
 			extraUpdates["passive_usage_7d_oi_reset"] = usage.SevenDayFable.ResetsAt.Unix()
+		} else {
+			extraUpdates["passive_usage_7d_oi_reset"] = nil
 		}
 	}
 
@@ -2305,6 +2324,10 @@ func (s *AccountUsageService) buildUsageInfo(resp *ClaudeUsageResponse, updatedA
 				Utilization: resp.SevenDay.Utilization,
 			}
 		}
+	} else if resp.SevenDay.Present {
+		// 窗口已下发但尚未开始计时（典型场景：额度刚被重置）：保留 utilization，
+		// 让 syncActiveToPassive 把归零结果回写到被动缓存。
+		info.SevenDay = &UsageProgress{Utilization: resp.SevenDay.Utilization}
 	}
 
 	// 7天Sonnet窗口
@@ -2356,6 +2379,9 @@ func (s *AccountUsageService) buildUsageInfo(resp *ClaudeUsageResponse, updatedA
 				Utilization: fable.Utilization,
 			}
 		}
+	} else if fable.Present {
+		// 同 7d：显式下发但 resets_at 为空 = 额度已重置，不能再回填旧的被动采样。
+		info.SevenDayFable = &UsageProgress{Utilization: fable.Utilization}
 	}
 
 	return info
