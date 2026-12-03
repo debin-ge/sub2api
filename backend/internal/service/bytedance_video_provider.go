@@ -1078,7 +1078,7 @@ func (p *ByteDanceVideoProvider) do(ctx context.Context, account *Account, metho
 	if clientToken = strings.TrimSpace(clientToken); clientToken != "" {
 		req.Header.Set("Idempotency-Key", clientToken)
 	}
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	trackedRequest, wroteRequest := byteDanceTrackRequestWrite(req)
 	response, requestErr := p.execute(trackedRequest, account)
 	if requestErr == nil || method != http.MethodPost || clientToken == "" || req.GetBody == nil || wroteRequest.Load() || ctx.Err() != nil {

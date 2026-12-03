@@ -28,17 +28,22 @@
           </div>
         </div>
 
-        <div class="rounded-xl zt-surface-2 p-4">
+        <div
+          v-if="!isUpstreamError(detail) || (errorType !== 'upstream' && (detail.user_email || detail.user_id != null))"
+          class="rounded-xl zt-surface-2 p-4"
+        >
           <div class="text-xs font-bold uppercase tracking-wider zt-ink-3">
-            {{ isUpstreamError(detail) ? t('admin.ops.errorDetail.account') : t('admin.ops.errorDetail.user') }}
+            {{ t('admin.ops.errorDetail.user') }}
           </div>
           <div class="mt-1 text-sm font-medium zt-ink">
-            <template v-if="isUpstreamError(detail)">
-              {{ detail.account_name || (detail.account_id != null ? String(detail.account_id) : '—') }}
-            </template>
-            <template v-else>
-              {{ detail.user_email || (detail.user_id != null ? String(detail.user_id) : '—') }}
-            </template>
+            {{ detail.user_email || (detail.user_id != null ? String(detail.user_id) : '—') }}
+          </div>
+        </div>
+
+        <div v-if="isUpstreamError(detail)" class="rounded-xl zt-surface-2 p-4">
+          <div class="text-xs font-bold uppercase tracking-wider zt-ink-3">{{ t('admin.ops.errorDetail.account') }}</div>
+          <div class="mt-1 text-sm font-medium zt-ink">
+            {{ detail.account_name || (detail.account_id != null ? String(detail.account_id) : '—') }}
           </div>
         </div>
 
@@ -128,6 +133,49 @@
       <div v-if="rootCauseMessage" class="rounded-xl bg-amber-50 p-6 dark:bg-amber-900/10">
         <h3 class="text-sm font-black uppercase tracking-wider text-amber-900 dark:text-amber-200">{{ t('admin.ops.errorDetail.rootCause') }}</h3>
         <div class="mt-3 break-words text-sm font-medium text-amber-900 dark:text-amber-100">{{ rootCauseMessage }}</div>
+      </div>
+
+      <!-- 身份上报请求头：账号请求头覆写变量实际发给上游的值 -->
+      <div
+        v-if="reportedHeaderGroups.length"
+        class="rounded-xl zt-surface-2 p-6"
+        data-testid="error-detail-reported-headers"
+      >
+        <h3 class="text-sm font-black uppercase tracking-wider zt-ink">{{ t('admin.ops.errorDetail.reportedHeaders.title') }}</h3>
+        <p class="mt-1 text-xs zt-ink-3">{{ t('admin.ops.errorDetail.reportedHeaders.hint') }}</p>
+        <div class="mt-4 space-y-3">
+          <div
+            v-for="group in reportedHeaderGroups"
+            :key="group.key"
+            class="overflow-hidden rounded-xl border zt-border-c zt-surface"
+          >
+            <div
+              v-if="group.accountName || group.accountId != null"
+              class="flex items-center gap-2 border-b border-gray-100 px-4 py-2 text-xs dark:border-dark-700"
+            >
+              <span class="zt-ink-3">{{ t('admin.ops.errorDetail.account') }}</span>
+              <span class="font-medium zt-ink">{{ group.accountName || '—' }}</span>
+              <span v-if="group.accountId != null" class="font-mono zt-ink-3">#{{ group.accountId }}</span>
+            </div>
+            <div class="divide-y divide-gray-100 dark:divide-dark-700">
+              <div
+                v-for="header in group.headers"
+                :key="header.name"
+                class="flex items-center gap-3 px-4 py-2"
+              >
+                <span class="w-2/5 min-w-0 flex-shrink-0 break-all font-mono text-xs zt-ink-3 sm:w-1/3">{{ header.name }}</span>
+                <span class="min-w-0 flex-1 break-all font-mono text-sm font-medium zt-ink">{{ header.value }}</span>
+                <button
+                  type="button"
+                  class="flex-shrink-0 rounded-md px-2 py-1 text-[10px] font-bold text-primary-700 transition-colors hover:bg-primary-50 dark:text-primary-200 dark:hover:bg-dark-700"
+                  @click="copyReportedHeader(header.name, header.value)"
+                >
+                  {{ t('admin.ops.errorDetail.reportedHeaders.copy') }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="rounded-xl zt-surface-2 p-6">
@@ -232,7 +280,8 @@ import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores'
 import { opsAPI, type OpsErrorDetail } from '@/api/admin/ops'
 import { formatDateTime } from '@/utils/format'
-import { resolveUpstreamPayload } from '../utils/errorDetailResponse'
+import { useClipboard } from '@/composables/useClipboard'
+import { extractReportedHeaderGroups, resolveUpstreamPayload } from '../utils/errorDetailResponse'
 
 interface Props {
   show: boolean
@@ -284,6 +333,14 @@ const diagnosticPayloadSections = computed(() => {
     return section.value && all.findIndex(candidate => candidate.value === section.value) === index
   })
 })
+
+const { copyToClipboard } = useClipboard()
+
+const reportedHeaderGroups = computed(() => extractReportedHeaderGroups(detail.value?.upstream_errors))
+
+function copyReportedHeader(name: string, value: string) {
+  void copyToClipboard(`${name}: ${value}`, t('admin.ops.errorDetail.reportedHeaders.copied'))
+}
 
 function meaningfulPayload(candidate: unknown): string {
   const value = String(candidate || '').trim()

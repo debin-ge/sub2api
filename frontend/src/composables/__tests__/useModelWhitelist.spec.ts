@@ -88,6 +88,15 @@ describe('useModelWhitelist', () => {
     expect(getModelsByPlatform('runware')).not.toContain('flova/seedance-2.5')
   })
 
+  it('Kimi Coding Plan model options include exact K3.1 IDs', () => {
+    for (const platform of ['kimi', 'moonshot']) {
+      const models = getModelsByPlatform(platform)
+      expect(models).toContain('k3.1-pro')
+      expect(models).toContain('k3.1-pro-highspeed')
+      expect(models).not.toContain('k3.1')
+    }
+  })
+
   it('平台清单中没有内置模型列表的多协议供应商不预填白名单', () => {
     setPlatformCatalog({
       ...BUILTIN_PLATFORM_CATALOG,
@@ -306,6 +315,7 @@ describe('useModelWhitelist', () => {
     const models = getModelsByPlatform('kimi')
 
     expect(models).toEqual([
+      'k3.1-pro', 'k3.1-pro-highspeed',
       'moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k',
       'kimi-latest',
       'kimi-for-coding',

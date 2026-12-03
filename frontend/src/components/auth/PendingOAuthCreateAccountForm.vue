@@ -25,7 +25,12 @@
         @error="onTurnstileError"
       />
     </div>
-    <div v-if="emailVerifyEnabled" class="flex gap-3">
+    <!--
+      第三方首登建号时后端无条件校验本地邮箱验证码（VerifyOAuthEmailCode 有意独立于
+      全局 email_verify_enabled 开关，防止把他人邮箱绑进新账号），发码端点同样不看该开关。
+      因此这里不能按全局开关隐藏发码入口，否则关闭邮箱验证后用户无法完成建号。
+    -->
+    <div class="flex gap-3">
       <input
         v-model="verifyCode"
         :data-testid="`${testIdPrefix}-create-account-verify-code`"
@@ -52,10 +57,10 @@
         }}
       </button>
     </div>
-    <p v-if="emailVerifyEnabled && sendCodeSuccess" class="text-sm text-green-600 dark:text-green-400">
+    <p v-if="sendCodeSuccess" class="text-sm text-green-600 dark:text-green-400">
       {{ t('auth.codeSentSuccess') }}
     </p>
-    <p v-else-if="emailVerifyEnabled" class="text-xs text-gray-500 dark:text-dark-400">
+    <p v-else class="text-xs text-gray-500 dark:text-dark-400">
       {{ t('auth.verificationCodeHint') }}
     </p>
     <div v-if="invitationCodeEnabled" class="space-y-1">
@@ -150,7 +155,6 @@ const invitationCodeEnabled = ref(false)
 const invitationCodeRequired = ref(true)
 const affiliateEnabled = ref(false)
 const hasStoredAffiliateCode = ref(false)
-const emailVerifyEnabled = ref(true)
 
 // A referral code captured during the OAuth /start hop is attached to the
 // create-account request by the callback view and accepted by the backend as
@@ -301,7 +305,7 @@ async function handleSubmit() {
   emit('submit', {
     email: trimmedEmail,
     password: password.value,
-    verifyCode: emailVerifyEnabled.value ? verifyCode.value.trim() : '',
+    verifyCode: verifyCode.value.trim(),
     ...captchaEmitPayload(),
     invitationCode: invitationCode.value.trim() || undefined
   })
@@ -323,13 +327,11 @@ onMounted(async () => {
     invitationCodeRequired.value =
       invitationCodeEnabled.value && settings.invitation_code_required !== false
     affiliateEnabled.value = settings.affiliate_enabled === true
-    emailVerifyEnabled.value = settings.email_verify_enabled !== false
     applyCaptchaSettings(settings)
   } catch {
     invitationCodeEnabled.value = false
     invitationCodeRequired.value = false
     affiliateEnabled.value = false
-    emailVerifyEnabled.value = true
     resetCaptchaSettings()
   }
 })

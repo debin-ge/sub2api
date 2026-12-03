@@ -12,36 +12,34 @@
         <span>/</span>
         <span>{{ t('usage.out') }}: {{ formatTokens(stats?.total_output_tokens || 0) }}</span>
         <span>/</span>
-        <span class="group relative inline-flex cursor-help items-center gap-0.5" tabindex="0">
-          <span>{{ cacheLabel() }}: {{ formatTokens(stats?.total_cache_tokens || 0) }}</span>
-          <svg class="h-3.5 w-3.5 zt-ink-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-            />
-          </svg>
-          <span
-            class="pointer-events-none absolute left-1/2 top-full z-30 mt-2 hidden w-56 -translate-x-1/2 rounded-lg border zt-border-c2 zt-surface p-3 text-left text-xs zt-ink-2 shadow-lg group-hover:block group-focus:block"
-          >
-            <span class="mb-2 block font-medium zt-ink">
-              {{ cacheDetailLabel() }}
+        <HelpTooltip width-class="w-56">
+          <template #trigger>
+            <span class="inline-flex cursor-help items-center gap-0.5">
+              <span>{{ cacheLabel() }}: {{ formatTokens(stats?.total_cache_tokens || 0) }}</span>
+              <svg class="h-3.5 w-3.5 zt-ink-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                />
+              </svg>
             </span>
-            <span class="flex items-center justify-between gap-3">
-              <span>{{ t('usage.cacheCreationTokensLabel') }}</span>
-              <span class="num">
-                {{ formatTokens(stats?.total_cache_creation_tokens || 0) }}
-              </span>
-            </span>
-            <span class="mt-1 flex items-center justify-between gap-3">
-              <span>{{ t('usage.cacheReadTokensLabel') }}</span>
-              <span class="num">
-                {{ formatTokens(stats?.total_cache_read_tokens || 0) }}
-              </span>
+          </template>
+          <span class="mb-2 block font-medium">{{ cacheDetailLabel() }}</span>
+          <span class="flex items-center justify-between gap-3 text-gray-300">
+            <span>{{ t('usage.cacheCreationTokensLabel') }}</span>
+            <span class="num">
+              {{ formatTokens(stats?.total_cache_creation_tokens || 0) }}
             </span>
           </span>
-        </span>
+          <span class="mt-1 flex items-center justify-between gap-3 text-gray-300">
+            <span>{{ t('usage.cacheReadTokensLabel') }}</span>
+            <span class="num">
+              {{ formatTokens(stats?.total_cache_read_tokens || 0) }}
+            </span>
+          </span>
+        </HelpTooltip>
       </template>
     </KpiItem>
 
@@ -73,6 +71,7 @@ import { useI18n } from 'vue-i18n'
 import type { AdminUsageStatsResponse } from '@/api/admin/usage'
 import type { UsageStatsResponse } from '@/types'
 import { KpiRow, KpiItem } from '@/components/console'
+import HelpTooltip from '@/components/common/HelpTooltip.vue'
 
 const { balanceSymbol } = useBalanceCurrency()
 

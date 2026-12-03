@@ -862,7 +862,7 @@ func (p *VideoVendorProvider) do(ctx context.Context, account *Account, upstream
 	if mode := p.adapter.ClientTokenMode(); submission && mode.Kind == videoClientTokenHeader && mode.Name != "" && clientToken != "" {
 		req.Header.Set(mode.Name, clientToken)
 	}
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	trackedRequest, wroteRequest := videoVendorTrackRequestWrite(req)
 	response, requestErr := p.execute(trackedRequest, account)
 	// 请求体尚未写出就失败（连接阶段）时重传一次是安全的：上游不可能已经受理。

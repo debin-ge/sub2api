@@ -128,24 +128,24 @@ func TestOpenAIResponsesWebSocket_FirstFrameCaseVariantModelKeyRejected(t *testi
 // 后续 turn 含重复 model 键（首个在白名单、末个不在）：拒绝并关闭连接。
 func TestOpenAIResponsesWebSocket_SubsequentTurnDuplicateModelKeysRejected(t *testing.T) {
 	for _, mode := range []string{service.OpenAIWSIngressModePassthrough, service.OpenAIWSIngressModeDedicated} {
+		// 两种模式都在读取任何字段之前先做字段歧义检查（帧必须在兼容归一化等
+		// 重编码之前拦截），所以由歧义检查而不是白名单关闭连接，帧不到达上游。
 		t.Run(mode, func(t *testing.T) {
-			expectedReason := "not available for this group"
-			if mode == service.OpenAIWSIngressModeDedicated {
-				expectedReason = `duplicate top-level "model"`
-			}
 			runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
 				firstPayload:            `{"type":"response.create","model":"gpt-5.4","stream":false}`,
 				secondPayload:           `{"type":"response.create","model":"gpt-5.4","model":"gpt-4.1","stream":false}`,
 				group:                   wsAllowlistGroup(true, "gpt-5.4"),
 				ingressMode:             mode,
 				secondTurnCloseExpected: true,
-				secondTurnCloseReason:   expectedReason,
+				closeReason:             `declares field "model" more than once`,
 			})
 		})
 	}
 }
 
-// 即使重复键的值相同，也拒绝有歧义的计费身份，保持 HTTP 与两种 WS ingress 一致。
+// 即使重复键的值相同，也拒绝有歧义的计费身份，保持 HTTP 与两种 WS ingress 一致：
+// 网关的 sjson 模型改写只改首个，改写后两者就会分叉（GHSA-p3r4-jcm3-2hph）。
+// 首帧由 handler 的计费身份唯一性检查先于白名单与字段歧义检查拒绝。
 func TestOpenAIResponsesWebSocket_DuplicateIdenticalModelKeysRejected(t *testing.T) {
 	runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
 		firstPayload:            `{"type":"response.create","model":"gpt-5.4","model":"gpt-5.4","stream":false}`,

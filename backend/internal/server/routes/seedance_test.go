@@ -277,10 +277,12 @@ func TestArkVideoCreateRouteHonoursTaskJSONBodyLimit(t *testing.T) {
 	require.True(t, w.Code == http.StatusBadRequest || w.Code == http.StatusRequestEntityTooLarge, "status=%d body=%s", w.Code, w.Body.String())
 	require.NotContains(t, w.Body.String(), "billing_service_error")
 
-	// 对照：/v1/videos 仍受通用上限约束，同样 2KB 的请求体被截断后只能回 400。
+	// 对照：/v1/videos 仍受通用上限约束。上游 v0.2.27 的字段歧义检查
+	// （rejectConflictingFields）在分组链上先读完请求体，超过通用上限的 2KB
+	// 请求体直接得到 413，不再进入 handler 后被截断成 400。
 	w = post(newRouter(service.PlatformOpenAI), "/v1/videos", `{"model":"sora-2","prompt":"`+strings.Repeat("a", 2048)+`"}`)
-	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
-	require.Contains(t, w.Body.String(), "video_invalid_request")
+	require.Equal(t, http.StatusRequestEntityTooLarge, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), "Request body too large, limit is 1024B")
 }
 
 // 与 gateway_model_allowlist_test.go 同一套源码级约定：Ark 创建链必须用独立的 arkTaskBodyLimit，
@@ -290,7 +292,7 @@ func TestArkVideoCreateRouteChainIsPinnedInSource(t *testing.T) {
 	require.NoError(t, err)
 	source := string(routeSource)
 	chain := regexp.MustCompile(regexp.QuoteMeta(`r.Handle(http.MethodPost, path, arkTaskBodyLimit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth),`) +
-		`\s+` + regexp.QuoteMeta(`groupModelAllowlist, compositeTarget, byteDanceVideoOnly, videoCreateIntent, requireGroupAnthropic,`))
+		`\s+` + regexp.QuoteMeta(`groupModelAllowlist, rejectConflictingFields, compositeTarget, byteDanceVideoOnly, videoCreateIntent, requireGroupAnthropic,`))
 	require.Regexp(t, chain, source, "arkCreateRoute must use arkTaskBodyLimit and mount videoCreateIntent after the platform gates")
 	require.Regexp(t, regexp.MustCompile(regexp.QuoteMeta(`arkTaskBodyLimit = middleware.RequestBodyLimit(cfg.Gateway.Video.TaskJSONBodyMaxBytes)`)), source)
 	// 读路由与目录复用 rootRoute（通用上限 + byteDanceVideoOnly），签名内容路由不挂 apiKeyAuth。

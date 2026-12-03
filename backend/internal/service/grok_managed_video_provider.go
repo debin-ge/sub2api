@@ -573,7 +573,7 @@ func (p *GrokVideoProvider) request(ctx context.Context, a *Account, e GrokMedia
 	if a.IsGrokOAuth() && isGrokCLIProxyTarget(target) {
 		applyGrokCLIHeaders(req.Header)
 	}
-	a.ApplyHeaderOverrides(req.Header)
+	a.ApplyHeaderOverrides(req.Context(), req.Header)
 	proxy := ""
 	if a.ProxyID != nil && a.Proxy != nil {
 		proxy = a.Proxy.URL()
@@ -640,7 +640,7 @@ func (p *GrokVideoProvider) OpenContent(ctx context.Context, a *Account, r Provi
 		if a.IsGrokOAuth() && isGrokCLIProxyTarget(expected) {
 			applyGrokCLIHeaders(req.Header)
 		}
-		a.ApplyHeaderOverrides(req.Header)
+		a.ApplyHeaderOverrides(req.Context(), req.Header)
 		proxy := ""
 		if a.ProxyID != nil && a.Proxy != nil {
 			proxy = a.Proxy.URL()

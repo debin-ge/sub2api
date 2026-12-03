@@ -1888,6 +1888,12 @@ func (h *VideoHandler) checkSecurityAudit(c *gin.Context, apiKey *service.APIKey
 		h.openAI.openAISecurityAuditError(c, decision)
 		return false
 	}
+	// Video tasks pick their account later, so a moderation check deferred for
+	// account exclusion has to run here (see runDeferredAccountModerationNow).
+	if deferred := runDeferredAccountModerationNow(c); deferred != nil {
+		h.openAI.openAISecurityAuditError(c, deferred)
+		return false
+	}
 	return true
 }
 

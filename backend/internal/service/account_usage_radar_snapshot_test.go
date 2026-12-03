@@ -835,7 +835,7 @@ func TestProvideAccountUsageService_UsesConfiguredRadarHardRetention(t *testing.
 	t.Parallel()
 
 	cfg := &config.Config{Radar: config.RadarConfig{SourceHardRetentionDays: 11}}
-	svc := ProvideAccountUsageService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, cfg)
+	svc := ProvideAccountUsageService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, cfg, nil)
 	require.Equal(t, 11*24*time.Hour, svc.radarSnapshotHardRetention)
 	require.NotNil(t, svc.radarNow)
 	var reader RadarUsageSnapshotReader = svc

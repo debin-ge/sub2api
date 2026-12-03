@@ -682,6 +682,9 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 			}
 		}
 		account := selection.Account
+		if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), googleSecurityAuditError) {
+			return
+		}
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 		// 调度器把既有粘性绑定迁移到了本账号：按 failover 换号口径启用缓存计费。
 		if selection.StickyMigrated {

@@ -102,8 +102,10 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 	// JSON consumers disagree on first-vs-last wins) and other payloads that
 	// must never reach pricing/forwarding. Do not silently replace its error
 	// with a partially parsed fallback request.
+	// body 已在本函数开头用 gjson.ValidBytes 校验过，之后只经过 sjson 改写
+	// （applyOpenAIReasoningEffortPolicyForRequest），合法性保持，因此跳过重复校验。
 	bodyRef := service.NewRequestBodyRef(body)
-	parsedReq, err := service.ParseGatewayRequest(bodyRef, "responses")
+	parsedReq, err := service.ParseGatewayRequestValidated(bodyRef, "responses")
 	if err != nil {
 		logRequestBodyParseFailure(reqLog, body, err)
 		h.responsesErrorResponse(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
@@ -124,7 +126,10 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 	// /v1/responses 始终保留 token 定价上下文；生图意图只叠加能力路由与图片计费，
 	// 不得关闭混合请求的 token 利润保护。
 	requestCtx, pricingAt := service.WithGatewayTokenRequestPricing(requestCtx)
-	if service.IsImageGenerationIntentForPlatform(
+	// body 已在本函数开头用 gjson.ValidBytes 校验过，之后只经过 sjson 改写
+	// （applyOpenAIReasoningEffortPolicyForRequest），合法性保持，因此走跳过校验的
+	// 变体，避免对同一份字节再全量校验一次。
+	if service.IsImageGenerationIntentForPlatformValidated(
 		"/v1/responses",
 		reqModel,
 		body,
@@ -285,6 +290,9 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			}
 		}
 		account := selection.Account
+		if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.responsesSecurityAuditError) {
+			return
+		}
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 
 		// 4. Acquire account concurrency slot
@@ -526,7 +534,7 @@ func (h *GatewayHandler) responsesErrorResponse(c *gin.Context, status int, code
 // handleResponsesFailoverExhausted writes a failover-exhausted error in Responses format.
 func (h *GatewayHandler) handleResponsesFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
 	if lastErr != nil {
-		copyFailoverRetryAfter(c, lastErr.ResponseHeaders)
+		applyRateLimitRetryAfter(c, lastErr, h.cfg)
 	}
 	statusCode := http.StatusBadGateway
 	if lastErr != nil && lastErr.StatusCode > 0 {

@@ -153,7 +153,7 @@ func (p *OpenAIVideoProvider) ProbeCapability(ctx context.Context, account *Acco
 	if userAgent := p.userAgent(account); userAgent != "" {
 		req.Header.Set("User-Agent", userAgent)
 	}
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	response, err := p.execute(req, account)
 	if err != nil {
 		result.ErrorSummary = "transport_error"
@@ -466,7 +466,7 @@ func (p *OpenAIVideoProvider) OpenContent(ctx context.Context, account *Account,
 				if userAgent := p.userAgent(account); userAgent != "" {
 					req.Header.Set("User-Agent", userAgent)
 				}
-				account.ApplyHeaderOverrides(req.Header)
+				account.ApplyHeaderOverrides(req.Context(), req.Header)
 			} else {
 				req.Header.Set("User-Agent", "sub2api-video-content/1")
 			}
@@ -1200,7 +1200,7 @@ func (p *OpenAIVideoProvider) newRequest(ctx context.Context, account *Account, 
 	if userAgent := p.userAgent(account); userAgent != "" {
 		req.Header.Set("User-Agent", userAgent)
 	}
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	return req, nil
 }
 

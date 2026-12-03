@@ -208,9 +208,7 @@ func (r *proxyMutationAccountRepo) Update(_ context.Context, account *service.Ac
 func (r *proxyMutationAccountRepo) UpdateWithAccountBillingSettings(
 	ctx context.Context,
 	account *service.Account,
-	_ *bool,
-	_ *bool,
-	_ *float64,
+	_ service.AccountBillingSettingsUpdate,
 ) error {
 	return r.Update(ctx, account)
 }
@@ -294,7 +292,7 @@ func setupProxyMutationCatalogRouter(repo service.AdminAccountRepository, catalo
 	adminSvc := service.NewAdminService(
 		nil, nil, repo, nil, nil, nil, nil, nil, nil,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
-		nil,
+		nil, nil,
 	)
 	handler := NewAccountHandler(adminSvc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	handler.modelCatalog = catalog

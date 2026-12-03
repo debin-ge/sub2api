@@ -438,7 +438,7 @@ func (p *FlovaVideoProvider) newRequest(ctx context.Context, account *Account, m
 	if env := strings.TrimSpace(account.GetCredential(flovaCredentialEnvName)); env != "" {
 		req.Header.Set("x-env-name", env)
 	}
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	return req, nil
 }
 

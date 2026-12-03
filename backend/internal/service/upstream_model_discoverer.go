@@ -314,7 +314,7 @@ func (d *UpstreamModelDiscoverer) buildGrokUpstreamModelsRequest(ctx context.Con
 			}
 		}
 	}
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
 	return req, nil
 }
 
@@ -340,7 +340,7 @@ func (d *UpstreamModelDiscoverer) buildCNProviderUpstreamModelsRequest(ctx conte
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
 	return req, nil
 }
 
@@ -379,7 +379,7 @@ func (d *UpstreamModelDiscoverer) buildDomesticCompatibleUpstreamModelsRequest(c
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
 	return req, nil
 }
 
@@ -405,7 +405,7 @@ func (d *UpstreamModelDiscoverer) buildOpenCodeUpstreamModelsRequest(ctx context
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
 	return req, nil
 }
 
@@ -455,7 +455,7 @@ func (d *UpstreamModelDiscoverer) buildByteDanceUpstreamModelsRequest(ctx contex
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
 	return req, nil
 }
 
@@ -524,7 +524,7 @@ func (d *UpstreamModelDiscoverer) buildAnthropicUpstreamModelsRequest(ctx contex
 		setAnthropicAPIKeyAuthHeader(req.Header, account, apiKeyAuthToken, normalizedBaseURL)
 	}
 	// 账号级请求头覆写：模型列表探测与真实转发保持一致的最终头
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
 	return req, nil
 }
 
@@ -639,7 +639,7 @@ func (d *UpstreamModelDiscoverer) buildOpenAIUpstreamModelsRequest(ctx context.C
 		req.Header.Set("Version", codexCLIVersion)
 		req.Header.Set("originator", openai.CodexDefaultOriginator)
 		setOpenAIChatGPTAccountHeaders(req.Header, credentialAccount)
-		account.ApplyHeaderOverrides(req.Header)
+		account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
 		// Keep model discovery on the same authenticated Codex client contract
 		// as the public manifest route. ChatGPT rejects a missing client_version
 		// and mismatched originator/User-Agent identity before returning models.
@@ -673,7 +673,7 @@ func (d *UpstreamModelDiscoverer) buildOpenAIUpstreamModelsRequest(ctx context.C
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	// 账号级请求头覆写：模型列表探测与真实转发保持一致的最终头
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
 	return req, nil
 }
 
