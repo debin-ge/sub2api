@@ -1,5 +1,5 @@
 // Package internalrelay implements the authenticated marker used when an
-// OpenAI API-key account intentionally relays a request back into this server.
+// API-key account intentionally relays a request back into this server.
 package internalrelay
 
 import (
@@ -70,13 +70,16 @@ func NewSigner(jwtSecret string) *Signer {
 	return s
 }
 
-// Sign creates a short-lived marker for one outbound relay request.
+// Sign creates a short-lived marker for one outbound relay request. An empty
+// parentRequestID marks traffic this process originates without an inbound
+// client request, such as a pre-warmed WebSocket connection that later
+// carries client turns.
 func (s *Signer) Sign(accountID int64, parentRequestID string, now time.Time) (string, error) {
 	parentRequestID = strings.TrimSpace(parentRequestID)
 	if s == nil || !s.ok {
 		return "", errSignerUnavailable
 	}
-	if accountID <= 0 || parentRequestID == "" || len(parentRequestID) > maxParentBytes {
+	if accountID <= 0 || !validParentRequestID(parentRequestID) {
 		return "", errInvalidMarker
 	}
 	if now.IsZero() {
@@ -122,10 +125,7 @@ func (s *Signer) Verify(raw string, now time.Time) (Metadata, error) {
 		return Metadata{}, errInvalidMarker
 	}
 	decoded.ParentRequestID = strings.TrimSpace(decoded.ParentRequestID)
-	if decoded.Version != markerVersion || decoded.AccountID <= 0 || decoded.ParentRequestID == "" || len(decoded.ParentRequestID) > maxParentBytes {
-		return Metadata{}, errInvalidMarker
-	}
-	if !strings.HasPrefix(decoded.ParentRequestID, "client:") {
+	if decoded.Version != markerVersion || decoded.AccountID <= 0 || !validParentRequestID(decoded.ParentRequestID) {
 		return Metadata{}, errInvalidMarker
 	}
 	issuedAt := time.Unix(decoded.IssuedAtUnix, 0).UTC()
@@ -142,6 +142,15 @@ func (s *Signer) Verify(raw string, now time.Time) (Metadata, error) {
 		IssuedAt:        issuedAt,
 		ParentRequestID: decoded.ParentRequestID,
 	}, nil
+}
+
+// validParentRequestID accepts either no parent (background relay traffic) or
+// a client correlation ID in the persisted "client:" namespace.
+func validParentRequestID(parentRequestID string) bool {
+	if parentRequestID == "" {
+		return true
+	}
+	return len(parentRequestID) <= maxParentBytes && strings.HasPrefix(parentRequestID, "client:")
 }
 
 func (s *Signer) signature(payload string) []byte {
@@ -164,11 +173,12 @@ func ClientRequestID(value string) string {
 }
 
 // MarkUsageRequestID preserves both the verified parent and the unique inner
-// request ID without requiring a schema change.
+// request ID without requiring a schema change. Background relay traffic has
+// no parent and is persisted as "internal-relay::<inner-request-id>".
 func MarkUsageRequestID(parentRequestID, innerRequestID string) string {
 	parentRequestID = strings.TrimSpace(parentRequestID)
 	innerRequestID = strings.TrimSpace(innerRequestID)
-	if parentRequestID == "" || innerRequestID == "" || strings.HasPrefix(innerRequestID, UsageRequestIDPrefix) {
+	if innerRequestID == "" || strings.HasPrefix(innerRequestID, UsageRequestIDPrefix) {
 		return innerRequestID
 	}
 	encodedParent := base64.RawURLEncoding.EncodeToString([]byte(parentRequestID))
@@ -176,6 +186,8 @@ func MarkUsageRequestID(parentRequestID, innerRequestID string) string {
 }
 
 // ParseUsageRequestID derives the relay metadata exposed by usage-log APIs.
+// ok reports whether requestID is a relay row; parentRequestID is empty for
+// background relay traffic that had no inbound client request.
 func ParseUsageRequestID(requestID string) (parentRequestID string, ok bool) {
 	requestID = strings.TrimSpace(requestID)
 	if !strings.HasPrefix(requestID, UsageRequestIDPrefix) {
@@ -183,8 +195,11 @@ func ParseUsageRequestID(requestID string) (parentRequestID string, ok bool) {
 	}
 	remainder := strings.TrimPrefix(requestID, UsageRequestIDPrefix)
 	encodedParent, innerRequestID, found := strings.Cut(remainder, ":")
-	if !found || encodedParent == "" || strings.TrimSpace(innerRequestID) == "" {
+	if !found || strings.TrimSpace(innerRequestID) == "" {
 		return "", false
+	}
+	if encodedParent == "" {
+		return "", true
 	}
 	parent, err := base64.RawURLEncoding.DecodeString(encodedParent)
 	if err != nil {
@@ -210,16 +225,66 @@ func IsLoopbackBaseURL(raw string) bool {
 	if scheme != "http" && scheme != "https" {
 		return false
 	}
-	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
+	_, ok := canonicalLoopbackHost(parsed.Hostname())
+	return ok
+}
+
+// LoopbackOrigin returns the canonical origin of a loopback URL. See
+// LoopbackOriginFromURL for the accepted forms.
+func LoopbackOrigin(raw string) (string, bool) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", false
+	}
+	return LoopbackOriginFromURL(parsed)
+}
+
+// LoopbackOriginFromURL returns "scheme://host:port" for an HTTP(S) or WS(S)
+// URL whose host is a literal loopback address. WebSocket schemes fold onto
+// their HTTP counterparts because WebSocket upstream URLs are derived from
+// the same configured base URL, and default ports are made explicit so
+// "http://localhost" and "ws://localhost:80/v1" compare equal.
+func LoopbackOriginFromURL(u *url.URL) (string, bool) {
+	if u == nil || u.Host == "" {
+		return "", false
+	}
+	var scheme, defaultPort string
+	switch strings.ToLower(u.Scheme) {
+	case "http", "ws":
+		scheme, defaultPort = "http", "80"
+	case "https", "wss":
+		scheme, defaultPort = "https", "443"
+	default:
+		return "", false
+	}
+	host, ok := canonicalLoopbackHost(u.Hostname())
+	if !ok {
+		return "", false
+	}
+	port := u.Port()
+	if port == "" {
+		port = defaultPort
+	}
+	return scheme + "://" + net.JoinHostPort(host, port), true
+}
+
+func canonicalLoopbackHost(raw string) (string, bool) {
+	host := strings.ToLower(strings.TrimSpace(raw))
 	if host == "localhost" {
-		return true
+		return host, true
 	}
 	ip := net.ParseIP(host)
 	if ip == nil {
-		return false
+		return "", false
 	}
 	if ipv4 := ip.To4(); ipv4 != nil {
-		return ipv4[0] == 127
+		if ipv4[0] != 127 {
+			return "", false
+		}
+		return ipv4.String(), true
 	}
-	return ip.Equal(net.IPv6loopback)
+	if !ip.Equal(net.IPv6loopback) {
+		return "", false
+	}
+	return ip.String(), true
 }

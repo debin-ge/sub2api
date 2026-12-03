@@ -3,15 +3,11 @@
 package service
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"testing"
-	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/internalrelay"
 	"github.com/stretchr/testify/require"
 )
 
@@ -191,71 +187,6 @@ func TestNormalizeInternalRelayUpdateExtra(t *testing.T) {
 
 		require.Equal(t, http.StatusBadRequest, infraerrors.Code(err))
 	})
-}
-
-func TestApplyInternalRelayHeaderWithSecret(t *testing.T) {
-	const secret = "test-jwt-secret-32-bytes-long-value"
-	account := &Account{
-		ID:          42,
-		Platform:    PlatformOpenAI,
-		Type:        AccountTypeAPIKey,
-		Credentials: map[string]any{"base_url": "http://[::1]:8080", "api_key": "stored"},
-		Extra:       map[string]any{InternalRelayExtraKey: true},
-	}
-	ctx := context.WithValue(context.Background(), ctxkey.ClientRequestID, "outer-request")
-	headers := make(http.Header)
-	headers.Set(internalrelay.HeaderName, "forged-value")
-
-	applyInternalRelayHeaderWithSecret(ctx, secret, account, headers)
-
-	marker := headers.Get(internalrelay.HeaderName)
-	require.NotEmpty(t, marker)
-	require.NotEqual(t, "forged-value", marker)
-	metadata, err := internalrelay.NewSigner(secret).Verify(marker, time.Now())
-	require.NoError(t, err)
-	require.Equal(t, int64(42), metadata.AccountID)
-	require.Equal(t, "client:outer-request", metadata.ParentRequestID)
-
-	t.Run("disabled account removes caller supplied marker", func(t *testing.T) {
-		disabled := *account
-		disabled.Extra = nil
-		disabledHeaders := make(http.Header)
-		disabledHeaders.Set(internalrelay.HeaderName, "forged-value")
-
-		applyInternalRelayHeaderWithSecret(ctx, secret, &disabled, disabledHeaders)
-
-		require.Empty(t, disabledHeaders.Get(internalrelay.HeaderName))
-	})
-
-	t.Run("missing client request ID does not create marker", func(t *testing.T) {
-		missingIDHeaders := make(http.Header)
-		missingIDHeaders.Set(internalrelay.HeaderName, "forged-value")
-
-		applyInternalRelayHeaderWithSecret(context.Background(), secret, account, missingIDHeaders)
-
-		require.Empty(t, missingIDHeaders.Get(internalrelay.HeaderName))
-	})
-}
-
-func TestApplyInternalRelayHeaderFromContextSupportsNonOpenAIAPIKey(t *testing.T) {
-	const secret = "test-jwt-secret-32-bytes-long-value"
-	account := &Account{
-		ID:          84,
-		Platform:    PlatformAnthropic,
-		Type:        AccountTypeAPIKey,
-		Credentials: map[string]any{"base_url": "http://localhost:8080", "api_key": "stored"},
-		Extra:       map[string]any{InternalRelayExtraKey: true},
-	}
-	ctx := context.WithValue(context.Background(), ctxkey.ClientRequestID, "outer-anthropic")
-	ctx = context.WithValue(ctx, ctxkey.InternalRelaySigner, internalrelay.NewSigner(secret))
-	headers := make(http.Header)
-
-	applyInternalRelayHeaderFromContext(ctx, account, headers)
-
-	metadata, err := internalrelay.NewSigner(secret).Verify(headers.Get(internalrelay.HeaderName), time.Now())
-	require.NoError(t, err)
-	require.Equal(t, int64(84), metadata.AccountID)
-	require.Equal(t, "client:outer-anthropic", metadata.ParentRequestID)
 }
 
 func TestValidateInternalRelayOrUpstreamBaseURLAllowsValidatedLoopback(t *testing.T) {

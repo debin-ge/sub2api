@@ -349,7 +349,6 @@ func (s *MiniMaxGatewayService) buildMessagesRequest(ctx context.Context, c *gin
 			req.Header.Del("User-Agent")
 		}
 	}
-	applyInternalRelayHeaderFromContext(ctx, account, req.Header)
 	return req, originalModel, upstreamModel, nil
 }
 
@@ -389,7 +388,6 @@ func (s *MiniMaxGatewayService) buildChatCompletionsRequest(ctx context.Context,
 			req.Header.Del("User-Agent")
 		}
 	}
-	applyInternalRelayHeaderFromContext(ctx, account, req.Header)
 	return req, originalModel, upstreamModel, nil
 }
 

@@ -275,7 +275,11 @@ func (s *OpenAIGatewayService) getOpenAIWSConnPool() *openAIWSConnPool {
 	}
 	s.openaiWSPoolOnce.Do(func() {
 		if s.openaiWSPool == nil {
-			s.openaiWSPool = newOpenAIWSConnPool(s.cfg)
+			pool := newOpenAIWSConnPool(s.cfg)
+			// The pool is unpublished and its workers never dial, so swapping the
+			// dialer here cannot race with a handshake.
+			pool.clientDialer = s.withInternalRelayWSDialer(pool.clientDialer)
+			s.openaiWSPool = pool
 		}
 	})
 	return s.openaiWSPool
@@ -287,7 +291,7 @@ func (s *OpenAIGatewayService) getOpenAIWSPassthroughDialer() openAIWSClientDial
 	}
 	s.openaiWSPassthroughDialerOnce.Do(func() {
 		if s.openaiWSPassthroughDialer == nil {
-			s.openaiWSPassthroughDialer = newDefaultOpenAIWSClientDialer()
+			s.openaiWSPassthroughDialer = s.withInternalRelayWSDialer(newDefaultOpenAIWSClientDialer())
 		}
 	})
 	return s.openaiWSPassthroughDialer

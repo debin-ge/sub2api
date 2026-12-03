@@ -34,6 +34,25 @@ func TestSignerRoundTripAndRejectsInvalidMarkers(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestSignerSupportsBackgroundMarkerWithoutParent(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	signer := NewSigner("test-jwt-secret-32-bytes-long-value")
+
+	marker, err := signer.Sign(42, "", now)
+	require.NoError(t, err)
+	metadata, err := signer.Verify(marker, now)
+	require.NoError(t, err)
+	require.Empty(t, metadata.ParentRequestID)
+	require.Equal(t, int64(42), metadata.AccountID)
+
+	_, err = signer.Sign(42, "upstream:not-a-client-id", now)
+	require.Error(t, err, "a present parent must stay in the client: namespace")
+	_, err = signer.Sign(42, "client:"+strings.Repeat("x", maxParentBytes), now)
+	require.Error(t, err)
+	_, err = signer.Sign(0, "", now)
+	require.Error(t, err)
+}
+
 func TestUsageRequestIDRoundTrip(t *testing.T) {
 	marked := MarkUsageRequestID("client:outer-request", "client:inner-request")
 	require.True(t, strings.HasPrefix(marked, UsageRequestIDPrefix))
@@ -46,6 +65,22 @@ func TestUsageRequestIDRoundTrip(t *testing.T) {
 
 	_, ok = ParseUsageRequestID("client:ordinary-request")
 	require.False(t, ok)
+}
+
+func TestUsageRequestIDWithoutParent(t *testing.T) {
+	marked := MarkUsageRequestID("", "client:inner-request")
+	require.Equal(t, UsageRequestIDPrefix+":client:inner-request", marked)
+
+	parent, ok := ParseUsageRequestID(marked)
+	require.True(t, ok)
+	require.Empty(t, parent)
+	require.Equal(t, marked, MarkUsageRequestID("", marked), "marking must be idempotent")
+
+	require.Empty(t, MarkUsageRequestID("client:outer", ""), "an empty inner request ID stays empty")
+	_, ok = ParseUsageRequestID(UsageRequestIDPrefix + ":")
+	require.False(t, ok, "the inner request ID is mandatory")
+	_, ok = ParseUsageRequestID(UsageRequestIDPrefix + "!!!:client:inner")
+	require.False(t, ok, "an undecodable parent is not a relay row")
 }
 
 func TestIsLoopbackBaseURL(t *testing.T) {
@@ -66,5 +101,36 @@ func TestIsLoopbackBaseURL(t *testing.T) {
 		"https://example.com",
 	} {
 		require.Falsef(t, IsLoopbackBaseURL(raw), "expected non-loopback URL: %s", raw)
+	}
+}
+
+func TestLoopbackOrigin(t *testing.T) {
+	for raw, want := range map[string]string{
+		"http://localhost:8080/v1":         "http://localhost:8080",
+		"HTTP://LOCALHOST:8080":            "http://localhost:8080",
+		"ws://localhost:8080/v1/responses": "http://localhost:8080",
+		"http://127.0.0.1":                 "http://127.0.0.1:80",
+		"ws://127.0.0.1:80/v1":             "http://127.0.0.1:80",
+		"https://127.10.0.1/v1":            "https://127.10.0.1:443",
+		"wss://127.10.0.1:443":             "https://127.10.0.1:443",
+		"http://[::1]:8080":                "http://[::1]:8080",
+		"http://[0:0:0:0:0:0:0:1]:8080":    "http://[::1]:8080",
+		"http://[::ffff:127.0.0.1]:8080":   "http://127.0.0.1:8080",
+	} {
+		got, ok := LoopbackOrigin(raw)
+		require.Truef(t, ok, "expected loopback origin for %s", raw)
+		require.Equalf(t, want, got, "origin of %s", raw)
+	}
+	for _, raw := range []string{
+		"",
+		"127.0.0.1:8080",
+		"ftp://127.0.0.1",
+		"http://localhost.example.com",
+		"http://10.0.0.1:8080",
+		"https://api.openai.com/v1",
+		"http://[::2]:8080",
+	} {
+		_, ok := LoopbackOrigin(raw)
+		require.Falsef(t, ok, "expected no loopback origin for %q", raw)
 	}
 }

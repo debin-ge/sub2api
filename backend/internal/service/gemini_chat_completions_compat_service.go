@@ -362,7 +362,6 @@ func (s *GeminiMessagesCompatService) buildGeminiChatCompletionsUpstreamRequestF
 			}
 			upstreamReq.Header.Set("Content-Type", "application/json")
 			upstreamReq.Header.Set("x-goog-api-key", apiKey)
-			applyInternalRelayHeaderFromContext(ctx, account, upstreamReq.Header)
 			return upstreamReq, "x-request-id", nil
 		}, "x-request-id"
 

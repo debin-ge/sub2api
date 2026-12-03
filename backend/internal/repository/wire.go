@@ -209,7 +209,7 @@ var ProviderSet = wire.NewSet(
 	NewProxyExitInfoProber,
 	NewClaudeUsageFetcher,
 	NewClaudeOAuthClient,
-	NewHTTPUpstream,
+	ProvideHTTPUpstream,
 	NewOpenAIOAuthClient,
 	NewOpenAIReferralClient,
 	NewGrokOAuthClient,
@@ -221,6 +221,16 @@ var ProviderSet = wire.NewSet(
 	ProvideSQLDB,
 	ProvideRedis,
 )
+
+// ProvideHTTPUpstream wraps the pooled upstream transport with the internal
+// relay marker boundary. Every upstream HTTP request, and through
+// OpenAIGatewayService every OpenAI-family WebSocket handshake, passes this
+// boundary, so loopback relay traffic is marked regardless of which builder
+// produced it. Keep this provider in ProviderSet instead of NewHTTPUpstream;
+// TestWireGenUsesInternalRelayHTTPUpstream guards the generated wiring.
+func ProvideHTTPUpstream(cfg *config.Config, accountRepo service.AccountRepository) service.HTTPUpstream {
+	return service.NewInternalRelayHTTPUpstream(NewHTTPUpstream(cfg), service.NewInternalRelayOutbound(accountRepo, cfg))
+}
 
 // ProvideEnt 为依赖注入提供 Ent 客户端。
 //

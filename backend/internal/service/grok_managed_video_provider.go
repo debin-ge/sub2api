@@ -574,7 +574,6 @@ func (p *GrokVideoProvider) request(ctx context.Context, a *Account, e GrokMedia
 		applyGrokCLIHeaders(req.Header)
 	}
 	a.ApplyHeaderOverrides(req.Header)
-	applyInternalRelayHeaderFromContext(ctx, a, req.Header)
 	proxy := ""
 	if a.ProxyID != nil && a.Proxy != nil {
 		proxy = a.Proxy.URL()
@@ -642,7 +641,6 @@ func (p *GrokVideoProvider) OpenContent(ctx context.Context, a *Account, r Provi
 			applyGrokCLIHeaders(req.Header)
 		}
 		a.ApplyHeaderOverrides(req.Header)
-		applyInternalRelayHeaderFromContext(ctx, a, req.Header)
 		proxy := ""
 		if a.ProxyID != nil && a.Proxy != nil {
 			proxy = a.Proxy.URL()

@@ -753,7 +753,7 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 	}
 	relayParentRequestID, isInternalRelay := internalrelay.ParseUsageRequestID(l.RequestID)
 	var relayParentRequestIDPtr *string
-	if isInternalRelay {
+	if isInternalRelay && relayParentRequestID != "" {
 		relayParentRequestIDPtr = &relayParentRequestID
 	}
 	videoBillingUnit, videoUnits, videoUnitPrice := usageVideoBillingMetadata(l)

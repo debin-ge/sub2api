@@ -21,6 +21,13 @@ func TestUsageLogFromService_DerivesInternalRelayMetadata(t *testing.T) {
 	require.Equal(t, requestID, dto.RequestID)
 }
 
+func TestUsageLogFromService_BackgroundInternalRelayHasNoParent(t *testing.T) {
+	dto := UsageLogFromService(&service.UsageLog{RequestID: "internal-relay::client:inner-request"})
+
+	require.True(t, dto.InternalRelay)
+	require.Nil(t, dto.RelayParentRequestID)
+}
+
 func TestUsageLogFromService_IncludesOpenAIWSMode(t *testing.T) {
 	t.Parallel()
 
