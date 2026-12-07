@@ -62,6 +62,13 @@ declare module 'vue-router' {
     requiresSubscription?: boolean
 
     /**
+     * 是否受渠道状态「开放用户展示」开关（channel_monitor_user_visible，opt-out）约束：
+     * 显式关闭时普通用户被重定向，管理员不受影响
+     * @default false
+     */
+    requiresChannelStatusUserAccess?: boolean
+
+    /**
      * i18n key for the page title
      */
     titleKey?: string

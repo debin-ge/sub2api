@@ -837,6 +837,40 @@ describe("admin SettingsView payment visible method controls", () => {
     );
   });
 
+  it("loads and saves the channel status user visibility toggle", async () => {
+    getSettings.mockResolvedValue({
+      ...baseSettingsResponse,
+      channel_monitor_enabled: true,
+      channel_monitor_user_visible: false,
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await openFeaturesTab(wrapper);
+
+    const toggle = wrapper.get('[data-testid="channel-monitor-user-visible-toggle"]');
+    expect((toggle.element as HTMLInputElement).checked).toBe(false);
+
+    await toggle.setValue(true);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ channel_monitor_user_visible: true }),
+    );
+    wrapper.unmount();
+  });
+
+  it("treats a missing channel status visibility setting as visible", async () => {
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, channel_monitor_enabled: true });
+    const wrapper = mountView();
+    await flushPromises();
+    await openFeaturesTab(wrapper);
+
+    const toggle = wrapper.get('[data-testid="channel-monitor-user-visible-toggle"]');
+    expect((toggle.element as HTMLInputElement).checked).toBe(true);
+    wrapper.unmount();
+  });
+
   it("renders panel rate limit card and saves settings", async () => {
     getPanelRateLimitSettings.mockClear();
     updatePanelRateLimitSettings.mockClear();

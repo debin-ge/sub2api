@@ -379,6 +379,9 @@ type ChannelMonitorV2Service struct {
 	repo     ChannelMonitorV2Repository
 	settings channelMonitorRuntimeReader
 	now      func() time.Time
+	// groupAccounts backs the per-group account availability drill-down
+	// (channel_monitor_v2_group_accounts.go); wired by ProvideChannelMonitorV2Service.
+	groupAccounts ChannelMonitorV2GroupAccountRepository
 }
 
 func NewChannelMonitorV2Service(repo ChannelMonitorV2Repository) *ChannelMonitorV2Service {

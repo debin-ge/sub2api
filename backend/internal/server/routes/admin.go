@@ -965,6 +965,8 @@ func registerChannelMonitorV2Routes(admin *gin.RouterGroup, h *handler.Handlers,
 			reads.GET("/matrix", h.ChannelMonitorV2.AdminMatrix)
 			reads.GET("/errors", h.ChannelMonitorV2.Errors)
 			reads.GET("/users", h.ChannelMonitorV2.AdminUsers)
+			reads.GET("/group-accounts", h.ChannelMonitorV2.GroupAccounts)
+			reads.GET("/group-accounts/:group_id", h.ChannelMonitorV2.AdminGroupAccountMatrix)
 		}
 	}
 }

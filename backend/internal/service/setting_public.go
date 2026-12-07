@@ -242,6 +242,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyChannelMonitorHideThroughput,
 		SettingKeyChannelMonitorShowQuota,
 		SettingKeyChannelMonitorHideUserRanking,
+		SettingKeyChannelMonitorUserVisible,
 		SettingKeyAvailableChannelsEnabled,
 		SettingKeySubscriptionEnabled,
 		SettingKeyModelPlazaEnabled,
@@ -390,6 +391,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		ChannelMonitorHideThroughput:         !isFalseSettingValue(settings[SettingKeyChannelMonitorHideThroughput]),
 		ChannelMonitorShowQuota:              settings[SettingKeyChannelMonitorShowQuota] == "true",
 		ChannelMonitorHideUserRanking:        isTrueSettingValue(settings[SettingKeyChannelMonitorHideUserRanking]),
+		ChannelMonitorUserVisible:            !isFalseSettingValue(settings[SettingKeyChannelMonitorUserVisible]),
 
 		AvailableChannelsEnabled: settings[SettingKeyAvailableChannelsEnabled] == "true",
 
@@ -468,6 +470,10 @@ type ChannelMonitorRuntime struct {
 	// HideUserRanking: when true, user-facing V2 views hide the user ranking tab
 	// and the /users payload. Parsed fail-open (only literal "true" hides it).
 	HideUserRanking bool
+	// UserVisible: when false, ordinary users lose the channel status menu/page
+	// and the user-facing monitor APIs answer 403. Admins are unaffected.
+	// Parsed fail-open (missing/unreadable → visible).
+	UserVisible bool
 }
 
 // ActiveProbesAllowed reports whether V1 active provider probes may run.
@@ -489,6 +495,7 @@ func (s *SettingService) GetChannelMonitorRuntime(ctx context.Context) ChannelMo
 			Mode:                   defaultChannelMonitorMode,
 			DefaultIntervalSeconds: channelMonitorIntervalFallback,
 			HideThroughput:         true,
+			UserVisible:            true,
 		}
 	}
 	vals, err := s.settingRepo.GetMultiple(ctx, []string{
@@ -498,6 +505,7 @@ func (s *SettingService) GetChannelMonitorRuntime(ctx context.Context) ChannelMo
 		SettingKeyChannelMonitorHideThroughput,
 		SettingKeyChannelMonitorShowQuota,
 		SettingKeyChannelMonitorHideUserRanking,
+		SettingKeyChannelMonitorUserVisible,
 	})
 	if err != nil {
 		return ChannelMonitorRuntime{
@@ -505,6 +513,7 @@ func (s *SettingService) GetChannelMonitorRuntime(ctx context.Context) ChannelMo
 			Mode:                   defaultChannelMonitorMode,
 			DefaultIntervalSeconds: channelMonitorIntervalFallback,
 			HideThroughput:         true,
+			UserVisible:            true,
 		}
 	}
 	return ChannelMonitorRuntime{
@@ -514,6 +523,7 @@ func (s *SettingService) GetChannelMonitorRuntime(ctx context.Context) ChannelMo
 		HideThroughput:         !isFalseSettingValue(vals[SettingKeyChannelMonitorHideThroughput]),
 		ShowQuota:              vals[SettingKeyChannelMonitorShowQuota] == "true",
 		HideUserRanking:        isTrueSettingValue(vals[SettingKeyChannelMonitorHideUserRanking]),
+		UserVisible:            !isFalseSettingValue(vals[SettingKeyChannelMonitorUserVisible]),
 	}
 }
 
@@ -684,6 +694,10 @@ type PublicSettingsInjectionPayload struct {
 	AffiliateEnabled              bool   `json:"affiliate_enabled"`
 	RiskControlEnabled            bool   `json:"risk_control_enabled"`
 	AllowUserViewErrorRequests    bool   `json:"allow_user_view_error_requests"`
+
+	// ChannelMonitorUserVisible gates the user-side channel status menu/route;
+	// opt-out (absent = visible) so the menu does not flicker on refresh.
+	ChannelMonitorUserVisible bool `json:"channel_monitor_user_visible"`
 }
 
 // GetPublicSettingsForInjection returns public settings in a format suitable for HTML injection.
@@ -769,6 +783,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		ChannelMonitorHideThroughput:         settings.ChannelMonitorHideThroughput,
 		ChannelMonitorShowQuota:              settings.ChannelMonitorShowQuota,
 		ChannelMonitorHideUserRanking:        settings.ChannelMonitorHideUserRanking,
+		ChannelMonitorUserVisible:            settings.ChannelMonitorUserVisible,
 		AvailableChannelsEnabled:             settings.AvailableChannelsEnabled,
 		SubscriptionEnabled:                  settings.SubscriptionEnabled,
 		ModelPlazaEnabled:                    settings.ModelPlazaEnabled,

@@ -6,7 +6,7 @@ import { computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore } from '@/stores'
-import { FeatureFlags, makeSidebarFlag } from '@/utils/featureFlags'
+import { FeatureFlags, makeChannelStatusSidebarFlag, makeSidebarFlag } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { useVideoPlaygroundAccess } from '@/composables/useVideoPlaygroundAccess'
@@ -23,7 +23,6 @@ import {
 
 export function useConsoleNav() {
   // 开关在 setup 内解析（而非模块加载时），避免局部 mock featureFlags 的测试在 import 阶段就失败
-  const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
   const flagPayment = makeSidebarFlag(FeatureFlags.payment)
   const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
   const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)
@@ -41,6 +40,8 @@ export function useConsoleNav() {
   const { canUseVideoPlayground, refreshVideoPlaygroundAccess } = useVideoPlaygroundAccess()
 
   const isAdmin = computed(() => authStore.isAdmin)
+  // 「渠道状态」入口：功能开启，且普通用户还需「开放用户展示」开关（管理员恒可见）。
+  const flagChannelMonitor = makeChannelStatusSidebarFlag(() => isAdmin.value)
 
   // 购买入口文案随站点计费模式切换：仅充值 → 「充值」，仅订阅 → 「订阅」，否则「充值/订阅」。
   const purchaseNavLabel = computed(() => {

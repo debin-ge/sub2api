@@ -1416,10 +1416,11 @@ func ProvideChannelMonitorRunner(
 }
 
 // ProvideChannelMonitorV2Service wires settings for user-facing privacy flags
-// (e.g. hide RPM/TPM throughput).
-func ProvideChannelMonitorV2Service(repo ChannelMonitorV2Repository, settingService *SettingService) *ChannelMonitorV2Service {
+// (e.g. hide RPM/TPM throughput) and the per-group account availability source.
+func ProvideChannelMonitorV2Service(repo ChannelMonitorV2Repository, settingService *SettingService, groupAccounts ChannelMonitorV2GroupAccountRepository) *ChannelMonitorV2Service {
 	svc := NewChannelMonitorV2Service(repo)
 	svc.SetRuntimeReader(settingService)
+	svc.SetGroupAccountRepository(groupAccounts)
 	return svc
 }
 

@@ -7482,6 +7482,21 @@
                 </p>
               </div>
 
+              <div class="flex items-start justify-between gap-4">
+                <div class="min-w-0">
+                  <p class="text-sm font-medium zt-ink">
+                    {{ t('admin.settings.features.channelMonitor.userVisible') }}
+                  </p>
+                  <p class="mt-1 text-xs zt-ink-3">
+                    {{ t('admin.settings.features.channelMonitor.userVisibleHint') }}
+                  </p>
+                </div>
+                <Toggle
+                  v-model="form.channel_monitor_user_visible"
+                  data-testid="channel-monitor-user-visible-toggle"
+                />
+              </div>
+
               <div v-if="form.channel_monitor_mode === 'v1'">
                 <label class="input-label">
                   {{ t('admin.settings.features.channelMonitor.defaultInterval') }}
@@ -10145,6 +10160,7 @@ type SettingsForm = Omit<
   channel_monitor_hide_throughput: boolean;
   channel_monitor_show_quota: boolean;
   channel_monitor_hide_user_ranking: boolean;
+  channel_monitor_user_visible: boolean;
   smtp_password: string;
   turnstile_secret_key: string;
   tencent_captcha_app_secret_key: string;
@@ -10498,6 +10514,7 @@ const form = reactive<SettingsForm>({
   channel_monitor_hide_throughput: false,
   channel_monitor_show_quota: false,
   channel_monitor_hide_user_ranking: false,
+  channel_monitor_user_visible: true,
   // Available Channels feature switch
   available_channels_enabled: false,
   // Subscription feature switch (user sidebar "My Subscriptions" entry)
@@ -11648,6 +11665,9 @@ async function loadSettings() {
     form.channel_monitor_hide_user_ranking = Boolean(
       settings.channel_monitor_hide_user_ranking
     );
+    // Opt-out: only an explicit false hides the user channel status page.
+    form.channel_monitor_user_visible =
+      settings.channel_monitor_user_visible !== false;
     form.login_agreement_updated_at =
       settings.login_agreement_updated_at || "2026-03-31";
     form.login_agreement_documents =
@@ -12388,6 +12408,7 @@ async function saveSettings() {
       channel_monitor_hide_throughput: Boolean(form.channel_monitor_hide_throughput),
       channel_monitor_show_quota: Boolean(form.channel_monitor_show_quota),
       channel_monitor_hide_user_ranking: Boolean(form.channel_monitor_hide_user_ranking),
+      channel_monitor_user_visible: form.channel_monitor_user_visible !== false,
       // Available Channels feature switch
       available_channels_enabled: form.available_channels_enabled,
       // Subscription feature switch

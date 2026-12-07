@@ -564,6 +564,11 @@ const (
 	// /users payload from non-admin channel-monitor v2 viewers.
 	// Default false (keep the current ranking tab). Admin endpoints always keep it.
 	SettingKeyChannelMonitorHideUserRanking = "channel_monitor_hide_user_ranking"
+	// SettingKeyChannelMonitorUserVisible controls whether ordinary users may see
+	// the channel status menu/page and call the user-facing monitor APIs (V1 and
+	// V2). Default true (visible); parsed fail-open (only an explicit false
+	// value hides it). Admins always keep access.
+	SettingKeyChannelMonitorUserVisible = "channel_monitor_user_visible"
 
 	// SettingKeyGrokDefaultTextModel is the fallback Grok text model for empty
 	// request models and built-in Grok aliases (e.g. "grok" → this id). Default grok-4.5.

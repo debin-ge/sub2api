@@ -139,6 +139,7 @@ var ProviderSet = wire.NewSet(
 	NewChannelRepository,
 	NewChannelMonitorRepository,
 	NewChannelMonitorV2Repository,
+	NewChannelMonitorV2GroupAccountRepository,
 	NewChannelMonitorRequestTemplateRepository,
 	NewModelPriceOverrideRepository,
 	NewContentModerationRepository,

@@ -50,36 +50,83 @@
               <i class="not-italic">{{ axisEnd }}</i>
             </span>
           </div>
+          <template v-for="entry in displayRows" :key="entry.key">
+          <!-- Fork: loading / error / empty / truncated notes under an expanded group row. -->
           <div
-            v-for="entry in alignedRows"
-            :key="rowKey(entry.row)"
-            class="matrix-row border-b border-gray-100/80 dark:border-dark-700/60"
-            :class="showThroughput ? 'matrix-row--with-tps' : ''"
+            v-if="entry.kind === 'status'"
+            class="matrix-row matrix-status-row border-b border-gray-100/80 dark:border-dark-700/60"
+            :role="entry.status === 'error' ? 'alert' : 'status'"
+            data-testid="matrix-account-status"
           >
-            <div class="dimension-cell flex min-w-0 items-center gap-2 zt-surface" :title="rowLabel(entry.row)">
+            <span class="matrix-status-cell text-[11px]" :class="entry.status === 'error' ? 'text-rose-500' : 'zt-ink-3'">
+              {{ accountStatusText(entry.status, entry.count) }}
+            </span>
+          </div>
+          <div
+            v-else
+            class="matrix-row border-b border-gray-100/80 dark:border-dark-700/60"
+            :class="[showThroughput ? 'matrix-row--with-tps' : '', entry.kind === 'account' ? 'matrix-row--account' : '']"
+            :data-testid="entry.kind === 'account' ? 'matrix-account-row' : undefined"
+          >
+            <div v-if="entry.kind === 'row'" class="dimension-cell flex min-w-0 items-center gap-2 zt-surface" :title="rowLabel(entry.row)">
+              <button
+                v-if="groupAccounts?.canExpand(entry.row)"
+                type="button"
+                class="expand-toggle inline-flex h-4 w-4 shrink-0 items-center justify-center rounded zt-ink-3 zt-hover-2"
+                :aria-expanded="groupAccounts.isExpanded(entry.row)"
+                :aria-label="t(groupAccounts.isExpanded(entry.row) ? 'channelMonitorV2.groupAccounts.collapse' : 'channelMonitorV2.groupAccounts.expand')"
+                :title="t(groupAccounts.isExpanded(entry.row) ? 'channelMonitorV2.groupAccounts.collapse' : 'channelMonitorV2.groupAccounts.expand')"
+                data-testid="matrix-expand-toggle"
+                @click="groupAccounts.toggle(entry.row)"
+              >
+                <Icon :name="groupAccounts.isExpanded(entry.row) ? 'chevronDown' : 'chevronRight'" size="xs" />
+              </button>
               <span :class="['status-dot', cellClass(entry.row.health, entry.row.metrics.request_count)]"></span>
               <strong class="truncate text-xs font-semibold zt-ink">{{ rowLabel(entry.row) }}</strong>
+              <span
+                v-if="groupAccounts?.summaryFor(entry.row)"
+                class="account-chip shrink-0 tabular-nums"
+                :class="`account-chip--${summaryTone(groupAccounts.summaryFor(entry.row)!)}`"
+                :title="summaryTitle(groupAccounts.summaryFor(entry.row)!)"
+                data-testid="matrix-account-chip"
+              >
+                {{ groupAccounts.summaryFor(entry.row)!.available }}/{{ groupAccounts.summaryFor(entry.row)!.total }}
+              </span>
+            </div>
+            <div v-else class="dimension-cell account-cell flex min-w-0 items-center gap-1.5 zt-surface" :title="accountTitle(entry.account)">
+              <span :class="['status-dot', cellClass(entry.account.health, entry.account.metrics.request_count)]"></span>
+              <span class="truncate text-xs zt-ink-2">{{ entry.account.name }}</span>
+              <span
+                v-if="entry.account.state !== 'available'"
+                class="badge shrink-0 !px-1.5 !py-0 text-[10px]"
+                :class="accountStateBadge(entry.account.state)"
+              >
+                {{ accountStateLabel(entry.account.state) }}
+              </span>
+              <span v-if="!entry.account.bound" class="shrink-0 text-[10px] zt-ink-3">
+                {{ t('channelMonitorV2.groupAccounts.notInGroup') }}
+              </span>
             </div>
             <strong class="summary-value zt-surface text-xs font-medium tabular-nums zt-ink-2">
-              {{ successRate(entry.row.metrics) }}
+              {{ successRate(entry.metrics) }}
             </strong>
             <strong
               class="summary-value zt-surface text-xs font-medium tabular-nums zt-ink-2"
-              :title="latencyPrivacy(entry.row.metrics.ttft)"
+              :title="latencyPrivacy(entry.metrics.ttft)"
             >
-              {{ formatMs(entry.row.metrics.ttft.p50_ms) }}
+              {{ formatMs(entry.metrics.ttft.p50_ms) }}
             </strong>
             <strong
               v-if="showThroughput"
               class="summary-value zt-surface text-xs font-medium tabular-nums zt-ink-2"
-              :title="exactTps(entry.row.metrics.tpm)"
+              :title="exactTps(entry.metrics.tpm)"
             >
-              {{ formatTps(entry.row.metrics.tpm) }}
+              {{ formatTps(entry.metrics.tpm) }}
             </strong>
             <strong
               class="summary-value zt-surface text-xs font-medium tabular-nums zt-ink-2"
             >
-              {{ formatPercent(entry.row.metrics.cache_rate) }}
+              {{ formatPercent(entry.metrics.cache_rate) }}
             </strong>
             <div class="pulse-track grid items-stretch" :style="pulseStyle">
               <span
@@ -120,6 +167,7 @@
               </span>
             </div>
           </div>
+          </template>
         </div>
       </div>
       <div v-else class="flex min-h-[200px] items-center justify-center py-8">
@@ -175,6 +223,11 @@ import type {
   MonitorMatrixRow,
   MonitorMetric,
 } from '@/api/channelMonitorV2'
+import type {
+  GroupAccountMatrixRow,
+  GroupAccountState,
+  GroupAccountSummary,
+} from '@/api/channelMonitorV2GroupAccounts'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Icon from '@/components/icons/Icon.vue'
 import {
@@ -196,9 +249,10 @@ import {
   sliceByZoom,
   type ZoomState,
 } from '@/features/channel-monitor-v2/monitorZoom'
+import type { MatrixGroupAccounts } from '@/features/channel-monitor-v2/useMatrixGroupAccounts'
 
 type HealthMode = 'overall' | 'success' | 'ttft' | 'cache'
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 
 const props = withDefaults(
   defineProps<{
@@ -207,11 +261,18 @@ const props = withDefaults(
     healthMode: HealthMode
     /** When false, RPM/TPM are omitted from tooltips (user scale privacy). */
     showThroughput?: boolean
+    /** Fork: per-group account counts and the admin account drill-down. */
+    groupAccounts?: MatrixGroupAccounts | null
   }>(),
-  { showThroughput: true },
+  { showThroughput: true, groupAccounts: null },
 )
 
 type AlignedSlot = { start: string; bucket?: MonitorMatrixBucket }
+type AccountStatus = 'loading' | 'error' | 'empty' | 'truncated'
+type DisplayEntry =
+  | { kind: 'row'; key: string; row: MonitorMatrixRow; metrics: MonitorMetric; slots: AlignedSlot[] }
+  | { kind: 'account'; key: string; account: GroupAccountMatrixRow; metrics: MonitorMetric; slots: AlignedSlot[] }
+  | { kind: 'status'; key: string; status: AccountStatus; count?: number }
 
 const floatingTooltip = reactive({
   visible: false,
@@ -294,19 +355,41 @@ const bucketStartIndex = computed(() => {
   return map
 })
 
-/** Pre-aligned sparse slots per row so wheel zoom does not rebuild Maps every paint. */
-const alignedRows = computed(() => {
+/** Sparse buckets → one slot per visible column (shared by group and account rows). */
+function alignSlots(buckets: MonitorMatrixBucket[] | undefined): AlignedSlot[] {
   const starts = bucketStarts.value
   const indexByStart = bucketStartIndex.value
-  return props.rows.map((row) => {
-    const slots: AlignedSlot[] = starts.map((start) => ({ start }))
-    for (const bucket of row.buckets || []) {
-      const key = new Date(bucket.bucket_start).toISOString()
-      const index = indexByStart.get(key)
-      if (index != null) slots[index] = { start: starts[index], bucket }
+  const slots: AlignedSlot[] = starts.map((start) => ({ start }))
+  for (const bucket of buckets || []) {
+    const key = new Date(bucket.bucket_start).toISOString()
+    const index = indexByStart.get(key)
+    if (index != null) slots[index] = { start: starts[index], bucket }
+  }
+  return slots
+}
+
+/** Pre-aligned sparse slots per row so wheel zoom does not rebuild Maps every paint. */
+const alignedRows = computed(() => props.rows.map((row) => ({ row, slots: alignSlots(row.buckets) })))
+
+/** Group rows, each followed by its account rows when expanded (fork drill-down). */
+const displayRows = computed<DisplayEntry[]>(() => {
+  const accounts = props.groupAccounts
+  const out: DisplayEntry[] = []
+  for (const { row, slots } of alignedRows.value) {
+    const key = rowKey(row)
+    out.push({ kind: 'row', key, row, metrics: row.metrics, slots })
+    if (!accounts?.isExpanded(row)) continue
+    const state = accounts.rowsFor(row)
+    const items = state?.items || []
+    for (const account of items) {
+      out.push({ kind: 'account', key: `${key}#${account.id}`, account, metrics: account.metrics, slots: alignSlots(account.buckets) })
     }
-    return { row, slots }
-  })
+    if (!state || (state.loading && !items.length)) out.push({ kind: 'status', key: `${key}#loading`, status: 'loading' })
+    else if (state.error) out.push({ kind: 'status', key: `${key}#error`, status: 'error' })
+    else if (!items.length) out.push({ kind: 'status', key: `${key}#empty`, status: 'empty' })
+    if (state?.truncated && items.length) out.push({ kind: 'status', key: `${key}#truncated`, status: 'truncated', count: items.length })
+  }
+  return out
 })
 
 function onMatrixWheel(event: WheelEvent) {
@@ -356,6 +439,53 @@ function rowLabel(row: MonitorMatrixRow): string {
 
 function rowKey(row: MonitorMatrixRow): string {
   return [row.platform, row.group_id || 0, row.model || ''].join(':')
+}
+
+function accountStatusText(status: AccountStatus, count?: number): string {
+  return t(`channelMonitorV2.groupAccounts.${status}`, { count: count ?? 0 })
+}
+
+function accountStateLabel(state: GroupAccountState | string): string {
+  const key = `channelMonitorV2.groupAccounts.states.${state}`
+  return te(key) ? t(key) : state
+}
+
+function accountStateBadge(state: GroupAccountState | string): string {
+  switch (state) {
+    case 'rate_limited':
+    case 'overloaded':
+    case 'temp_unschedulable':
+      return 'badge-warning'
+    case 'error':
+    case 'expired':
+      return 'badge-danger'
+    default:
+      return 'badge-gray'
+  }
+}
+
+function accountTitle(account: GroupAccountMatrixRow): string {
+  const state = [accountStateLabel(account.state)]
+  if (account.until) state.push(t('channelMonitorV2.groupAccounts.until', { time: formatAxisTime(account.until) }))
+  const lines = [account.name, state.join(' · ')]
+  if (account.reason) lines.push(account.reason)
+  return lines.join('\n')
+}
+
+function summaryTone(summary: GroupAccountSummary): 'ok' | 'warn' | 'critical' | 'empty' {
+  if (summary.total <= 0) return 'empty'
+  if (summary.available <= 0) return 'critical'
+  return summary.available < summary.total ? 'warn' : 'ok'
+}
+
+function summaryTitle(summary: GroupAccountSummary): string {
+  if (summary.total <= 0) return t('channelMonitorV2.groupAccounts.noAccounts')
+  return t('channelMonitorV2.groupAccounts.chipTitle', {
+    available: summary.available,
+    total: summary.total,
+    limited: summary.limited,
+    unavailable: summary.unavailable,
+  })
 }
 
 function successRate(metrics: MonitorMetric): string {
@@ -499,6 +629,35 @@ function formatBucketRange(value: string) {
 .pulse-track {
   min-width: 0;
 }
+/* Fork: account rows under an expanded group row. */
+.matrix-row--account {
+  min-height: 1.875rem;
+}
+.matrix-row--account .account-cell {
+  padding-left: 1.5rem;
+}
+.matrix-status-row {
+  display: block;
+  min-height: 1.75rem;
+  padding: 0.375rem 0 0.375rem 1.5rem;
+}
+.account-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9999px;
+  padding: 0 0.375rem;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1rem;
+}
+.account-chip--ok { background: rgb(22 163 74 / 0.12); color: rgb(21 128 61); }
+.account-chip--warn { background: rgb(245 158 11 / 0.14); color: rgb(180 83 9); }
+.account-chip--critical { background: rgb(239 68 68 / 0.12); color: rgb(185 28 28); }
+.account-chip--empty { background: rgb(156 163 175 / 0.16); color: rgb(107 114 128); }
+:global(.dark) .account-chip--ok { color: rgb(134 239 172); }
+:global(.dark) .account-chip--warn { color: rgb(252 211 77); }
+:global(.dark) .account-chip--critical { color: rgb(252 165 165); }
+:global(.dark) .account-chip--empty { color: rgb(209 213 219); }
 .status-dot {
   display: inline-block;
   height: 0.5rem;

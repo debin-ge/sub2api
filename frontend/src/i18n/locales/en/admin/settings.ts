@@ -37,6 +37,9 @@ export default {
           hideUserRanking: 'Hide user ranking from users',
           hideUserRankingHint:
             'When on, the user Channel Monitor V2 page hides the user ranking tab and the user API returns no ranking rows. Admins still see the ranking.',
+          userVisible: 'Show channel status to users',
+          userVisibleHint:
+            'When on, regular users see the "Channel Status" menu and page. When off, the menu is hidden and the page and user APIs refuse access. Admins are not affected.',
         },
         availableChannels: {
           title: 'Available Channels',

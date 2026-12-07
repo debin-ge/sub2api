@@ -37,6 +37,9 @@ export default {
           hideUserRanking: '对用户隐藏用户排行',
           hideUserRankingHint:
             '开启后，用户端渠道监控 V2 不再显示「用户排行」页，用户 API 也不返回排行数据。管理员仍可查看。',
+          userVisible: '开放用户展示',
+          userVisibleHint:
+            '开启后，普通用户侧边栏显示「渠道状态」菜单并可访问渠道状态页；关闭后菜单隐藏、页面与用户接口拒绝访问。管理员不受影响，仍可查看。',
         },
         availableChannels: {
           title: '可用渠道',

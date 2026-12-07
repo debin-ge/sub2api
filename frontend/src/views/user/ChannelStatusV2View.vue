@@ -260,6 +260,7 @@
           :coverage="matrix.coverage"
           :health-mode="healthMode"
           :show-throughput="showThroughput"
+          :group-accounts="groupAccounts"
         />
         <div
           v-else-if="loading"
@@ -470,6 +471,7 @@ import MetricCell from '@/features/channel-monitor-v2/MetricCell.vue'
 import MonitorRankBadge from '@/features/channel-monitor-v2/MonitorRankBadge.vue'
 import MonitorTrendChart from '@/features/channel-monitor-v2/MonitorTrendChart.vue'
 import RelayPulseMatrix from '@/features/channel-monitor-v2/RelayPulseMatrix.vue'
+import { useMatrixGroupAccounts } from '@/features/channel-monitor-v2/useMatrixGroupAccounts'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -660,6 +662,8 @@ const matrixRows = computed(() => {
   }
   return items
 })
+/** Fork: per-group account counts and the admin account drill-down inside the matrix. */
+const groupAccounts = useMatrixGroupAccounts({ filter, isAdmin, rows: matrixRows })
 
 function csv(value: unknown) {
   return typeof value === 'string' ? value.split(',').filter(Boolean) : []

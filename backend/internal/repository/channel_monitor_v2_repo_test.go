@@ -483,3 +483,17 @@ func TestChannelMonitorV2CatalogFilterClearsMultiSelectDimensions(t *testing.T) 
 	require.Equal(t, []int64{3, 4}, configuredChannelMonitorV2GroupIDs(catalog, cfg))
 	require.Equal(t, []int64{3}, configuredChannelMonitorV2GroupIDs(filter, cfg))
 }
+
+func TestChannelMonitorV2AccountErrorsReuseAggregatorClassifier(t *testing.T) {
+	// Guard: the per-account drill-down lifts its error classifier out of the
+	// aggregator SQL. If an upstream rewrite moves or renames it, extraction
+	// must fail loudly here instead of silently ignoring nothing.
+	category := channelMonitorV2ErrorCategorySQL
+	require.True(t, strings.HasPrefix(category, "CASE"), category)
+	require.True(t, strings.HasSuffix(category, "END"), category)
+	for _, needle := range []string{"'content_policy'", "'rate_or_capacity'", "'account_pool_unavailable'", "ELSE 'other'"} {
+		require.Contains(t, category, needle)
+	}
+	require.Contains(t, channelMonitorV2AccountErrorSQL(category), category)
+	require.Empty(t, extractChannelMonitorV2ErrorCategorySQL("SELECT 1"))
+}

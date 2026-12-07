@@ -99,6 +99,12 @@ export const FeatureFlags = {
     mode: 'opt-out',
     label: 'Channel Monitor',
   }),
+  /** Ordinary users may open the channel status page (admins always may). */
+  channelMonitorUserVisible: defineFlag({
+    key: 'channel_monitor_user_visible',
+    mode: 'opt-out',
+    label: 'Channel Status (users)',
+  }),
   availableChannels: defineFlag({
     key: 'available_channels_enabled',
     mode: 'opt-in',
@@ -182,6 +188,25 @@ export function makeSidebarFlag(flag: FeatureFlagDefinition): () => boolean {
 /** True when channel monitor feature flag is enabled. */
 export function isChannelMonitorRouteEnabled(): boolean {
   return isFeatureFlagEnabled(FeatureFlags.channelMonitor)
+}
+
+/**
+ * Pure resolver: may this viewer see the user-side channel status menu/page?
+ * Needs the feature on, and for non-admins also channel_monitor_user_visible
+ * (opt-out: only an explicit false hides it, so the menu never flickers off
+ * while settings load). Admins always keep the page for previewing.
+ */
+export function resolveChannelStatusVisible(
+  settings: Partial<PublicSettings> | null | undefined,
+  isAdmin: boolean,
+): boolean {
+  if (!resolveFeatureFlag(settings, FeatureFlags.channelMonitor)) return false
+  return isAdmin || resolveFeatureFlag(settings, FeatureFlags.channelMonitorUserVisible)
+}
+
+/** Sidebar getter for the user-side "Channel Status" entry. */
+export function makeChannelStatusSidebarFlag(isAdmin: () => boolean): () => boolean {
+  return () => resolveChannelStatusVisible(useAppStore().cachedPublicSettings, isAdmin())
 }
 
 export type ChannelMonitorMode = 'v1' | 'v2'
