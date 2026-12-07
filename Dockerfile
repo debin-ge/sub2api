@@ -15,6 +15,12 @@ ARG PNPM_VERSION=11.0.8
 ARG GOPROXY=https://goproxy.cn,direct
 ARG GOSUMDB=sum.golang.google.cn
 ARG NPM_CONFIG_REGISTRY=
+# Node heap ceiling (MB) for the frontend build. vue-tsc -b type-checks the
+# whole app in one process and needs ~2–2.5 GB of heap (measured 2026-12);
+# Node's default under Docker Desktop is ~2 GB and dies with
+# "JavaScript heap out of memory" (exit 134). Lower it only if the builder
+# host cannot spare the memory.
+ARG FRONTEND_NODE_MAX_OLD_SPACE_MB=4096
 
 # -----------------------------------------------------------------------------
 # Stage 1: Frontend Builder
@@ -25,6 +31,7 @@ FROM --platform=${BUILDPLATFORM} ${NODE_IMAGE} AS frontend-builder
 ARG NPM_CONFIG_REGISTRY
 
 ARG PNPM_VERSION
+ARG FRONTEND_NODE_MAX_OLD_SPACE_MB
 
 WORKDIR /app/frontend
 
@@ -44,7 +51,7 @@ RUN --mount=type=cache,id=sub2api-pnpm-store,target=/root/.local/share/pnpm/stor
 # Copy only that subtree to keep the build dependency minimal.
 COPY frontend/ ./
 COPY docs/legal/ /app/docs/legal/
-RUN pnpm run build
+RUN NODE_OPTIONS="--max-old-space-size=${FRONTEND_NODE_MAX_OLD_SPACE_MB}" pnpm run build
 
 # -----------------------------------------------------------------------------
 # Git metadata (optional)

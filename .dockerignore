@@ -30,6 +30,9 @@ Thumbs.db
 # Build artifacts
 dist/
 build/
+# Local TypeScript incremental caches: vue-tsc -b would trust them and skip
+# (or partially redo) the image's type check, so builds depend on the host.
+**/*.tsbuildinfo
 
 # Node modules (will be installed in container)
 frontend/node_modules/
