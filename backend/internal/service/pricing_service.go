@@ -1944,16 +1944,26 @@ func isAntigravityThinkingTierAlias(model string) bool {
 	return normalizeGeminiThinkingTierAlias(model) != model || normalizeAntigravityClaudeTierAlias(model) != model
 }
 
-// normalizeGeminiThinkingTierAlias maps Antigravity's Gemini thinking-tier
-// model IDs to the public base model. The tier controls reasoning behavior, not
-// the published token rate, so this keeps -high/-low/-medium and -tiered
-// requests on the corresponding base model's price card.
+// geminiThinkingTierSuffixes are the reasoning-depth suffixes Antigravity and
+// third-party Gemini relays append to a public model ID.
+var geminiThinkingTierSuffixes = []string{"-high", "-medium", "-low", "-tiered"}
+
+// normalizeGeminiThinkingTierAlias maps any Gemini thinking-tier model ID
+// (gemini-<model>-high/-medium/-low/-tiered) to its public base model. The tier
+// controls reasoning behavior, not the published token rate, so tier requests
+// stay on the base model's price card.
+//
+// 这里刻意用通用规则而不是型号白名单：白名单要求每出一个新 Gemini 型号都来登记，
+// 漏一次就会让映射到思考档位的请求在准入时被拒（gemini-4-hydrogen-high、
+// gemini-4-neon-high 都因此踩过）。它不会凭空造价：调用方总是先查档位自己的条目，查不到才退回基础型号，
+// 而基础型号同样必须有自己的价格，否则照旧拒绝。
 func normalizeGeminiThinkingTierAlias(model string) string {
-	for _, baseModel := range []string{"gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon"} {
-		for _, tier := range []string{"-high", "-low", "-medium", "-tiered"} {
-			if model == baseModel+tier {
-				return baseModel
-			}
+	if !strings.HasPrefix(model, "gemini-") {
+		return model
+	}
+	for _, tier := range geminiThinkingTierSuffixes {
+		if base, ok := strings.CutSuffix(model, tier); ok && len(base) > len("gemini-") {
+			return base
 		}
 	}
 	return model
