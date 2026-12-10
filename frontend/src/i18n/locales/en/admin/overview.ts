@@ -631,6 +631,7 @@ export default {
       apiKeys: 'API Keys',
       userApiKeys: 'User API Keys',
       noApiKeys: 'This user has no API keys',
+      noMatchingApiKeys: 'No API keys match the filters',
       group: 'Group',
       none: 'None',
       groupChangedSuccess: 'Group updated successfully',

@@ -651,7 +651,18 @@ func (h *UserHandler) GetUserAPIKeys(c *gin.Context) {
 	sortBy := c.DefaultQuery("sort_by", "created_at")
 	sortOrder := c.DefaultQuery("sort_order", "desc")
 
-	keys, total, err := h.adminService.GetUserAPIKeys(c.Request.Context(), userID, page, pageSize, sortBy, sortOrder)
+	// Fork: the admin user API key dialog pages through keys and filters them;
+	// without these the dialog could only ever show the 20 newest keys.
+	var filters service.APIKeyListFilters
+	if search := strings.TrimSpace(c.Query("search")); search != "" {
+		if r := []rune(search); len(r) > 100 {
+			search = string(r[:100])
+		}
+		filters.Search = search
+	}
+	filters.Status = strings.TrimSpace(c.Query("status"))
+
+	keys, total, err := h.adminService.GetUserAPIKeys(c.Request.Context(), userID, page, pageSize, sortBy, sortOrder, filters)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

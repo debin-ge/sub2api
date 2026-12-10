@@ -7,8 +7,19 @@
         </div>
         <div><p class="font-medium zt-ink">{{ user.email }}</p><p class="text-sm zt-ink-3">{{ user.username }}</p></div>
       </div>
+      <div class="flex flex-wrap items-center gap-3" data-test="api-key-filters">
+        <SearchInput
+          v-model="searchQuery"
+          class="min-w-[12rem] flex-1"
+          :placeholder="t('keys.searchPlaceholder')"
+          @search="onFilterChange"
+        />
+        <div class="w-40">
+          <Select v-model="statusFilter" :options="statusFilterOptions" @change="onFilterChange" />
+        </div>
+      </div>
       <div v-if="loading" class="flex justify-center py-8"><svg class="h-8 w-8 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg></div>
-      <div v-else-if="apiKeys.length === 0" class="py-8 text-center"><p class="text-sm zt-ink-3">{{ t('admin.users.noApiKeys') }}</p></div>
+      <div v-else-if="apiKeys.length === 0" class="py-8 text-center"><p class="text-sm zt-ink-3">{{ hasActiveFilters ? t('admin.users.noMatchingApiKeys') : t('admin.users.noApiKeys') }}</p></div>
       <div v-else ref="scrollContainerRef" class="max-h-96 space-y-3 overflow-y-auto" @scroll="closeGroupSelector">
         <div v-for="key in apiKeys" :key="key.id" class="rounded-xl border zt-border-c2 zt-surface p-4">
           <div class="flex items-start justify-between">
@@ -47,6 +58,16 @@
           </div>
         </div>
       </div>
+      <Pagination
+        v-if="total > 0"
+        data-test="api-key-pagination"
+        :total="total"
+        :page="currentPage"
+        :page-size="pageSize"
+        compact
+        @update:page="onPageChange"
+        @update:pageSize="onPageSizeChange"
+      />
     </div>
   </BaseDialog>
 
@@ -134,6 +155,10 @@ import type { AdminUser, AdminGroupCatalogEntry, ApiKey } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
 import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
+import Pagination from '@/components/common/Pagination.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
+import Select from '@/components/common/Select.vue'
+import { getConfiguredTableDefaultPageSize } from '@/utils/tablePreferences'
 
 const props = defineProps<{ show: boolean; user: AdminUser | null }>()
 const emit = defineEmits(['close'])
@@ -143,6 +168,19 @@ const appStore = useAppStore()
 const apiKeys = ref<ApiKey[]>([])
 const allGroups = ref<AdminGroupCatalogEntry[]>([])
 const loading = ref(false)
+const total = ref(0)
+const currentPage = ref(1)
+const pageSize = ref(getConfiguredTableDefaultPageSize())
+const searchQuery = ref('')
+const statusFilter = ref('')
+const hasActiveFilters = computed(() => searchQuery.value.trim() !== '' || statusFilter.value !== '')
+const statusFilterOptions = computed(() => [
+  { value: '', label: t('keys.allStatus') },
+  { value: 'active', label: t('keys.status.active') },
+  { value: 'inactive', label: t('keys.status.inactive') },
+  { value: 'quota_exhausted', label: t('keys.status.quota_exhausted') },
+  { value: 'expired', label: t('keys.status.expired') }
+])
 let requestVersion = 0
 const updatingKeyIds = ref(new Set<number>())
 const groupSelectorKeyId = ref<number | null>(null)
@@ -169,6 +207,9 @@ watch(() => [props.show, props.user?.id] as const, ([show], _, onCleanup) => {
   onCleanup(() => { requestVersion++ })
   closeGroupSelector()
   if (show && props.user) {
+    currentPage.value = 1
+    searchQuery.value = ''
+    statusFilter.value = ''
     void load()
     void loadGroups()
   } else {
@@ -178,21 +219,59 @@ watch(() => [props.show, props.user?.id] as const, ([show], _, onCleanup) => {
   }
 })
 
+// The endpoint is paginated server-side (default page_size=20); page, search
+// and status all go to the backend so no key is hidden behind the first page.
 const load = async () => {
   if (!props.user) return
   const version = ++requestVersion
   apiKeys.value = []
   loading.value = true
   groupButtonRefs.value.clear()
+  closeGroupSelector()
   try {
-    const res = await adminAPI.users.getUserApiKeys(props.user.id)
-    if (version === requestVersion) apiKeys.value = res.items || []
+    const params: { page: number; page_size: number; search?: string; status?: string } = {
+      page: currentPage.value,
+      page_size: pageSize.value
+    }
+    const search = searchQuery.value.trim()
+    if (search) params.search = search
+    if (statusFilter.value) params.status = statusFilter.value
+    const res = await adminAPI.users.getUserApiKeys(props.user.id, params)
+    if (version !== requestVersion) return
+    const items = res.items || []
+    const resTotal = typeof res.total === 'number' ? res.total : items.length
+    // Keys may have been removed since the last page change; fall back to the last page.
+    const lastPage = Math.max(1, Math.ceil(resTotal / pageSize.value))
+    if (items.length === 0 && resTotal > 0 && currentPage.value > lastPage) {
+      currentPage.value = lastPage
+      void load()
+      return
+    }
+    apiKeys.value = items
+    total.value = resTotal
   } catch (error) {
     if (version !== requestVersion) return
+    total.value = 0
     console.error('Failed to load API keys:', error)
   } finally {
     if (version === requestVersion) loading.value = false
   }
+}
+
+const onFilterChange = () => {
+  currentPage.value = 1
+  void load()
+}
+
+const onPageChange = (page: number) => {
+  currentPage.value = page
+  void load()
+}
+
+const onPageSizeChange = (size: number) => {
+  pageSize.value = size
+  currentPage.value = 1
+  void load()
 }
 
 const loadGroups = async () => {
