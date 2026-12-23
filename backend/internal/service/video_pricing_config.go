@@ -658,7 +658,12 @@ func normalizeVideoPricingAttributes(config *VideoPricingConfig, attrs VideoPric
 		value := config.Defaults.GenerateAudio
 		attrs.AudioEnabled = &value
 	}
-	if len(config.Resolutions) == 0 && strings.TrimSpace(attrs.Size) == "" && strings.TrimSpace(attrs.Resolution) == "" {
+	if len(config.Resolutions) == 0 {
+		// 价目没有声明分辨率 = 价格不分辨率（带分辨率/尺寸条件的规则必须先声明，见校验），
+		// 任何尺寸都适用，不能因为请求带了 720p 就判成"无法确定分辨率"而拒单。
+		if normalizedSize, _, _, dimensions := parseVideoDimensions(attrs.Size); dimensions {
+			attrs.Size = normalizedSize
+		}
 		return attrs, nil
 	}
 
@@ -676,7 +681,14 @@ func normalizeVideoPricingAttributes(config *VideoPricingConfig, attrs VideoPric
 				}
 			}
 			if matched == "" {
-				return attrs, ErrVideoPricingResolutionMissing
+				// 同一档位各比例的尺寸很多（720p 有 1280x720、960x960、1470x630……），价目不必
+				// 逐个列出：没有精确声明时按面积归档。只看尺寸本身，不采信请求另填的分辨率，
+				// 否则 1920x1080 配上 480p 就能按低档计价。
+				name, _, declared := videoResolutionSpec(config, videoVendorResolutionLabel(normalizedSize))
+				if !declared {
+					return attrs, ErrVideoPricingResolutionMissing
+				}
+				matched = name
 			}
 			resolution = matched
 		} else if _, _, specExists := videoResolutionSpec(config, attrs.Size); specExists {
@@ -884,6 +896,19 @@ func estimateVideoTokenUnits(config *VideoPricingConfig, estimator VideoUsageEst
 
 func videoPricingPixels(config *VideoPricingConfig, attrs VideoPricingAttributes) (float64, error) {
 	if _, width, height, exact := parseVideoDimensions(attrs.Size); exact {
+		return float64(width * height), nil
+	}
+	if len(config.Resolutions) == 0 {
+		// 价格不分辨率时价目里没有尺寸可查，用标准档位的 16:9 尺寸估算；请求没写分辨率时
+		// 按 720p（Seedance 的上游默认档）。
+		label := strings.ToLower(strings.TrimSpace(attrs.Resolution))
+		if label == "" {
+			label = "720p"
+		}
+		_, width, height, known := parseVideoDimensions(videoVendorCanonicalSizes[label]["16:9"])
+		if !known {
+			return 0, ErrVideoPricingResolutionMissing
+		}
 		return float64(width * height), nil
 	}
 	_, spec, ok := videoResolutionSpec(config, attrs.Resolution)

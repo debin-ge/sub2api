@@ -11,7 +11,6 @@ const {
   getModelPriceSyncStatus,
   getModelPriceEntry,
   upsertModelPrice,
-  previewVideoPrice,
   showError,
   showWarning,
 } = vi.hoisted(() => ({
@@ -20,7 +19,6 @@ const {
   getModelPriceSyncStatus: vi.fn(),
   getModelPriceEntry: vi.fn(),
   upsertModelPrice: vi.fn(),
-  previewVideoPrice: vi.fn(),
   showError: vi.fn(),
   showWarning: vi.fn(),
 }))
@@ -34,7 +32,6 @@ vi.mock('@/api/admin/modelPrices', async () => {
     getModelPriceSyncStatus,
     getModelPriceEntry,
     syncModelPrices: vi.fn(),
-    previewVideoPrice,
     upsertModelPrice,
     deleteModelPrice: vi.fn(),
   }
@@ -114,7 +111,6 @@ describe('ModelPricesView', () => {
     getModelPriceSyncStatus.mockReset()
     getModelPriceEntry.mockReset()
     upsertModelPrice.mockReset()
-    previewVideoPrice.mockReset()
     showError.mockReset()
     showWarning.mockReset()
     listModelPricePlatforms.mockResolvedValue(['*', 'anthropic', 'deepseek'])
@@ -151,16 +147,6 @@ describe('ModelPricesView', () => {
       override_platform: '*',
     })
     upsertModelPrice.mockResolvedValue({})
-    previewVideoPrice.mockResolvedValue({
-      matched: true,
-      rule_key: 'default',
-      billing_unit: 'second',
-      estimated_units: 5,
-      maximum_units: 5,
-      estimated_cost: 0,
-      normalized_attributes: { input_has_video: false },
-      rejected_rules: [],
-    })
   })
 
   it('keeps wildcard out of the platform filter and edits the row platform', async () => {
@@ -230,8 +216,9 @@ describe('ModelPricesView', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="video-pricing-editor"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('admin.modelPrices.video.resolutions')
-    expect(wrapper.findAll('input').some((input) => input.element.value === '480p-text')).toBe(true)
+    // Seedance 式规则（480p、无参考视频、$1 / 百万 token）直接以价格表打开。
+    expect(wrapper.find('[data-test="video-price-table"]').exists()).toBe(true)
+    expect((wrapper.find('[data-test="video-price-*0"]').element as HTMLInputElement).value).toBe('1')
 
     const saveButton = wrapper.findAll('button').find((button) => button.text() === 'admin.modelPrices.save')
     await saveButton!.trigger('click')
@@ -245,7 +232,7 @@ describe('ModelPricesView', () => {
     }))
   })
 
-  it('creates a valid simple per-second video price', async () => {
+  it('requires a price before saving a per-second video price', async () => {
     const wrapper = mountView()
     await flushPromises()
     await wrapper.find('button.action-btn').trigger('click')
@@ -260,17 +247,24 @@ describe('ModelPricesView', () => {
     const saveButton = wrapper.findAll('button').find((button) => button.text() === 'admin.modelPrices.save')
     await saveButton!.trigger('click')
     await flushPromises()
+    // 不填价就保存等于把视频设成免费。
+    expect(upsertModelPrice).not.toHaveBeenCalled()
+    expect(showError).toHaveBeenCalledWith('admin.modelPrices.video.error.empty')
+
+    await wrapper.find('[data-test="video-price-**"]').setValue('0.1')
+    await saveButton!.trigger('click')
+    await flushPromises()
     expect(upsertModelPrice).toHaveBeenLastCalledWith(expect.objectContaining({
       payload: expect.objectContaining({
         video_pricing: expect.objectContaining({
           enabled: true,
-          rules: [{ key: 'default', billing_unit: 'second', unit_price_usd: 0 }],
+          rules: [{ key: 'default', billing_unit: 'second', unit_price_usd: 0.1 }],
         }),
       }),
     }))
   })
 
-  it('reopens a canonical simple video profile in simple mode and preserves it on save', async () => {
+  it('opens a legacy simple video profile as a price table and preserves it on save', async () => {
     const videoPricing = {
       version: 1 as const,
       enabled: true,
@@ -308,8 +302,8 @@ describe('ModelPricesView', () => {
     await wrapper.find('button.action-btn').trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('[data-test="video-simple-editor"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="video-editor-simple"]').classes()).toContain('experience-tab-active')
+    expect((wrapper.find('[data-test="video-price-*1"]').element as HTMLInputElement).value).toBe('23.25')
+    expect((wrapper.find('[data-test="video-tokens-per-second"]').element as HTMLInputElement).value).toBe('48600')
 
     const saveButton = wrapper.findAll('button').find((button) => button.text() === 'admin.modelPrices.save')
     await saveButton!.trigger('click')
@@ -320,40 +314,28 @@ describe('ModelPricesView', () => {
     }))
   })
 
-  it('blocks an incomplete token estimator and saves after the required value is entered', async () => {
+  it('prices video tokens without asking for an estimator', async () => {
     const wrapper = mountView()
     await flushPromises()
     await wrapper.find('button.action-btn').trigger('click')
     await flushPromises()
-
     const videoTab = wrapper.findAll('button').find((button) => button.text() === 'admin.modelPrices.tabs.video')
     await videoTab!.trigger('click')
-    await flushPromises()
     await wrapper.find('[data-test="video-mode-enabled"]').trigger('click')
-    await flushPromises()
+    await wrapper.find('[data-test="video-billing-unit"]').setValue('video_token')
+    await wrapper.find('[data-test="video-price-**"]').setValue('7')
 
-    await wrapper.find('[data-test="video-simple-billing-unit"]').setValue('video_token')
-    await flushPromises()
     const saveButton = wrapper.findAll('button').find((button) => button.text() === 'admin.modelPrices.save')
     await saveButton!.trigger('click')
     await flushPromises()
-    expect(upsertModelPrice).not.toHaveBeenCalled()
-    expect(showError).toHaveBeenCalledWith('admin.modelPrices.video.validationEstimatorConfig')
 
-    await wrapper.find('[data-test="video-simple-tokens-per-second"]').setValue('9720')
-    await flushPromises()
-    await saveButton!.trigger('click')
-    await flushPromises()
-    expect(upsertModelPrice).toHaveBeenCalledWith(expect.objectContaining({
-      payload: expect.objectContaining({
-        video_pricing: expect.objectContaining({
-          estimators: expect.objectContaining({
-            default: { type: 'fixed_tokens_per_second', tokens_per_second: 9720 },
-          }),
-          rules: expect.arrayContaining([expect.objectContaining({ billing_unit: 'video_token', estimator: 'default' })]),
-        }),
-      }),
-    }))
+    const { payload } = upsertModelPrice.mock.calls[0][0]
+    expect(payload.video_pricing.rules).toEqual([
+      { key: 'default', billing_unit: 'video_token', unit_price_usd: 7e-6, estimator: 'auto' },
+    ])
+    expect(payload.video_pricing.estimators.auto).toEqual({
+      type: 'pixel_frame', fps: 24, divisor: 1024, token_scope: 'input_plus_output', max_input_video_seconds: 15,
+    })
   })
 
   it('shows DeepSeek peak and off-peak prices when a time schedule is present', async () => {

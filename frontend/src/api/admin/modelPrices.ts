@@ -128,50 +128,6 @@ export interface VideoPricingConfig {
   rules?: VideoPricingRule[]
 }
 
-export interface VideoPricingPreviewAttributes {
-  provider?: string
-  model?: string
-  operation?: string
-  size?: string
-  resolution?: string
-  seconds?: number
-  maximum_output_seconds?: number
-  output_spec_unverified?: boolean
-  input_type?: string
-  input_has_video: boolean
-  input_video_seconds?: number
-  generate_audio?: boolean
-  request_mode?: string
-  inference_mode?: string
-  quality?: string
-  service_tier?: string
-  customer_multiplier?: number
-  at?: string
-}
-
-export interface VideoPricingPreviewMismatch {
-  field: string
-  expected?: unknown
-  actual?: unknown
-}
-
-export interface VideoPricingPreviewRejectedRule {
-  key: string
-  mismatches: VideoPricingPreviewMismatch[]
-}
-
-export interface VideoPricingPreviewResult {
-  matched: boolean
-  rule_key?: string
-  billing_unit?: string
-  estimated_units?: number
-  maximum_units?: number
-  estimated_cost?: number
-  error_code?: string
-  normalized_attributes: VideoPricingPreviewAttributes
-  rejected_rules: VideoPricingPreviewRejectedRule[]
-}
-
 export type ModelPricePayload = Partial<Record<PriceField, number>> & {
   intervals?: ModelPriceInterval[]
   video_pricing?: VideoPricingConfig
@@ -339,17 +295,6 @@ export async function listModelPricePlatforms(): Promise<string[]> {
 export async function getModelPriceEntry(platform: string, model: string): Promise<ModelPriceDetail> {
   const { data } = await apiClient.get('/admin/model-prices/entry', {
     params: { platform, model },
-  })
-  return data
-}
-
-export async function previewVideoPrice(
-  videoPricing: VideoPricingConfig,
-  attributes: VideoPricingPreviewAttributes,
-): Promise<VideoPricingPreviewResult> {
-  const { data } = await apiClient.post('/admin/model-prices/video-preview', {
-    video_pricing: videoPricing,
-    attributes,
   })
   return data
 }

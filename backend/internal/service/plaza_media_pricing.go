@@ -257,7 +257,7 @@ func plazaProfileVideoPrices(model string, profile *VideoPricingConfig, at time.
 	} else {
 		// 规则不分辨率：同一价格适用于该模型的任意输出，挂到能确定的档位上。
 		for _, tier := range plazaProfileImpliedTiers(model, profile) {
-			probes = append(probes, probeTier{label: tier})
+			probes = append(probes, probeTier{label: tier, resolution: tier})
 		}
 	}
 

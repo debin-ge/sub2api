@@ -294,7 +294,6 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import VideoPricingEditor from '@/components/admin/model-price/VideoPricingEditor.vue'
-import { prepareVideoPricingForSave } from '@/components/admin/model-price/videoPricingForm'
 import {
   FIELDS_BY_BILLING_MODE,
   IMAGE_TOKEN_PRICE_FIELDS,
@@ -690,7 +689,7 @@ function buildPayload(): ModelPricePayload {
     })
     if (intervals.length) payload.intervals = intervals
   }
-  if (videoPricingSubmitted.value && form.videoPricing !== null) payload.video_pricing = prepareVideoPricingForSave(form.videoPricing)
+  if (videoPricingSubmitted.value && form.videoPricing !== null) payload.video_pricing = form.videoPricing
   return payload
 }
 
