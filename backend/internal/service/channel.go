@@ -565,6 +565,10 @@ type SupportedModel struct {
 	Name     string               // 用户侧模型名
 	Platform string               // 所属平台
 	Pricing  *ChannelModelPricing // 定价详情（nil 表示未配置定价）
+
+	// ChannelRow 是渠道真实配置的定价行，由 fillGlobalPricingFallback 在补齐/合成展示价之前
+	// 留存；nil 表示渠道没有配置该模型。需要按结算优先级推导价格时用它，不能用可能是合成的 Pricing。
+	ChannelRow *ChannelModelPricing
 }
 
 // wildcardSuffix 是模型模式中的通配符后缀标记（仅支持尾部匹配）。

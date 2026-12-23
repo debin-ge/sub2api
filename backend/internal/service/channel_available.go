@@ -273,9 +273,14 @@ func (s *ChannelService) FillGlobalPricingFallback(models []SupportedModel) {
 //  2. Pricing 非 nil 但所有价格字段为空（admin UI 建了条目但没填价格）
 //
 // 当 pricingService 为 nil（测试场景），跳过价格回落。
-// 可用渠道与模型广场共用。
+// 可用渠道与模型广场共用。改写 Pricing 之前先把真实渠道行留存到 ChannelRow：合成行默认是
+// token 模式，若被当成渠道层参与出图计费解析，会挡住模型价格里的按张档位价。
 func fillGlobalPricingFallback(pricingService *PricingService, models []SupportedModel) {
 	for i := range models {
+		if models[i].Pricing != nil {
+			row := models[i].Pricing.Clone()
+			models[i].ChannelRow = &row
+		}
 		if pricingService != nil {
 			lp := pricingService.GetModelPricingForPlatform(models[i].Platform, models[i].Name)
 			if lp != nil {

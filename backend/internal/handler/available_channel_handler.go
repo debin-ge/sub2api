@@ -356,8 +356,8 @@ type userSupportedModel struct {
 	RecentCallWindow int64                           `json:"recent_call_window_seconds"`
 	TimeSchedule     *service.ModelPriceTimeSchedule `json:"time_schedule,omitempty"`
 
-	// channelPricing 保留渠道/全局回退的原始定价，供广场在展示价被目录覆盖后
-	// 仍能按真实结算链路推导图片/视频档位价；不序列化。
+	// channelPricing 保留渠道真实配置的定价行（渠道没配时为 nil，不含全局回退合成的价），
+	// 供广场在展示价被目录覆盖后仍能按真实结算链路推导图片/视频档位价；不序列化。
 	channelPricing *service.ChannelModelPricing
 }
 
@@ -1071,7 +1071,6 @@ func applyPricingFallbackToSections(channelService *service.ChannelService, sect
 				)
 			}
 			sections[sectionIndex].SupportedModels[modelIndexes[i]].Pricing = toUserPricing(pricing)
-			sections[sectionIndex].SupportedModels[modelIndexes[i]].channelPricing = model.Pricing
 		}
 	}
 }
@@ -1193,7 +1192,7 @@ func toUserSupportedModelsForPublicGroup(
 			Name:           model.Name,
 			Platform:       model.Platform,
 			Pricing:        toUserPricing(service.AvailableImageDisplayPricing(model.Pricing, groupRef)),
-			channelPricing: model.Pricing,
+			channelPricing: model.ChannelRow,
 		})
 	}
 	return out

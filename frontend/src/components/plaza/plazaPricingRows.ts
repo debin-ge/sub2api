@@ -101,8 +101,14 @@ export function listRowsFor(model: AggregatedModel): PlazaPricingRow[] {
   switch (model.billingKind) {
     case 'video':
       return visibleRows(model, [...VIDEO_TIER_ROWS, ...PER_REQUEST_ROWS])
-    case 'image':
-      return visibleRows(model, [...IMAGE_TOKEN_ROWS, ...IMAGE_TIER_ROWS, ...PER_REQUEST_ROWS])
+    case 'image': {
+      // 默认按张价已折算进各档位，有档位时不再重复列出（与卡片、详情一致）。
+      const tiers = visibleRows(model, IMAGE_TIER_ROWS)
+      return [
+        ...visibleRows(model, IMAGE_TOKEN_ROWS),
+        ...(tiers.length > 0 ? tiers : visibleRows(model, PER_REQUEST_ROWS))
+      ]
+    }
     case 'per_request':
       return visibleRows(model, PER_REQUEST_ROWS)
     default:
