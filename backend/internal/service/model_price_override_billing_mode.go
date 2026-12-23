@@ -100,9 +100,9 @@ func validatePayloadFieldsInBillingMode(payload *ModelPriceOverridePayload, mode
 		for i, interval := range payload.Intervals {
 			label := strings.ToUpper(strings.TrimSpace(interval.TierLabel))
 			switch label {
-			case ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K:
+			case ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K, ImageBillingSize8K:
 			default:
-				return infraerrors.BadRequest("INVALID_IMAGE_INTERVAL", fmt.Sprintf("intervals[%d].tier_label must be 1K, 2K or 4K", i))
+				return infraerrors.BadRequest("INVALID_IMAGE_INTERVAL", fmt.Sprintf("intervals[%d].tier_label must be 1K, 2K, 4K or 8K", i))
 			}
 			if _, exists := seen[label]; exists {
 				return infraerrors.BadRequest("INVALID_IMAGE_INTERVAL", fmt.Sprintf("duplicate image tier %s", label))

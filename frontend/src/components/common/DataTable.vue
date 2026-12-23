@@ -76,7 +76,7 @@
             <span class="text-xs font-medium uppercase tracking-wider zt-ink-3">
               {{ column.label }}
             </span>
-            <div class="min-w-0 max-w-full text-right text-sm zt-ink">
+            <div class="min-w-0 max-w-full [overflow-wrap:anywhere] text-right text-sm zt-ink">
               <slot :name="`cell-${column.key}`" :row="row" :value="row[column.key]" :expanded="actionsExpanded">
                 {{ column.formatter ? column.formatter(row[column.key], row) : row[column.key] }}
               </slot>

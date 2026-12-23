@@ -18,9 +18,11 @@ services:
   sub2api:
     image: sub2api:latest
     restart: unless-stopped
-    # 优雅关闭窗口：必须 ≥ SERVER_SHUTDOWN_TIMEOUT_SECONDS，否则应用还在
-    # 排空在途请求时就会被 Docker SIGKILL。两者绑定同一个变量。
-    stop_grace_period: ${SERVER_SHUTDOWN_TIMEOUT_SECONDS:-30}s
+    # 优雅关闭窗口：必须 > SERVER_SHUTDOWN_TIMEOUT_SECONDS，否则应用还在
+    # 排空在途请求时就会被 Docker SIGKILL。两者绑定同一个变量，另加 15 秒：排空现在
+    # 也会等待 WebSocket 会话，结束后还要落盘计费/用量缓冲，与进程内 supervisor 的
+    # 硬停止余量一致。
+    stop_grace_period: ${SERVER_SHUTDOWN_TIMEOUT_SECONDS:-30}s15000ms
     security_opt:
       - no-new-privileges:true
     ulimits:
@@ -62,6 +64,7 @@ services:
       - MCP_PUBLIC_URL=${MCP_PUBLIC_URL:-}
       - RUN_MODE=${RUN_MODE:-standard}
       - SIMPLE_MODE_AUTO_CREATE_DEFAULT_GROUPS=${SIMPLE_MODE_AUTO_CREATE_DEFAULT_GROUPS:-}
+      - SIMPLE_MODE_GROUP_ISOLATION=${SIMPLE_MODE_GROUP_ISOLATION:-}
       - SIMPLE_MODE_KEY_RATE_LIMIT_ENABLED=${SIMPLE_MODE_KEY_RATE_LIMIT_ENABLED:-false}
       - UPDATE_GITHUB_TOKEN=${UPDATE_GITHUB_TOKEN:-}
       - ALIPAY_MOBILE_PRECREATE_DEEP_LINK=${ALIPAY_MOBILE_PRECREATE_DEEP_LINK:-}

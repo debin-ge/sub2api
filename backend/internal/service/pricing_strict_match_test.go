@@ -58,7 +58,8 @@ func TestLookupModelPricingStrict_RejectsCrossModelInference(t *testing.T) {
 			name:       "colon version segment is a distinct SKU under strict lookup",
 			model:      "gpt-5.4-v1:0",
 			wantStrict: false,
-			wantLoose:  true,
+			// upstream v0.2.32 起带 ":tag" 的名字不再落入 gpt- 前缀兜底，宽松口径也不借价。
+			wantLoose: false,
 		},
 		{
 			name:       "embedded date segment is not a release snapshot suffix",

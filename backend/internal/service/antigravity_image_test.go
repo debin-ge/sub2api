@@ -28,6 +28,12 @@ func TestIsImageGenerationModel_GeminiFlashLiteImage(t *testing.T) {
 	require.False(t, isImageGenerationModel("gemini-3.1-flash-lite"))
 }
 
+func TestIsImageGenerationModel_GeminiNanoBanana3(t *testing.T) {
+	require.True(t, isImageGenerationModel("gemini-nano-banana-3"))
+	require.True(t, isImageGenerationModel("models/gemini-nano-banana-3"))
+	require.True(t, isImageGenerationModel("gemini-nano-banana-3-preview"))
+}
+
 // TestIsImageGenerationModel_RegularModel 测试普通模型不被识别为图片模型
 func TestIsImageGenerationModel_RegularModel(t *testing.T) {
 	require.False(t, isImageGenerationModel("claude-3-opus"))
@@ -60,6 +66,56 @@ func TestExtractImageSize_ValidSizes(t *testing.T) {
 	// 4K
 	body = []byte(`{"generationConfig":{"imageConfig":{"imageSize":"4K"}}}`)
 	requireGeminiImageBillingTier(t, body, "4K")
+
+	// 8K
+	body = []byte(`{"generationConfig":{"imageConfig":{"imageSize":"8K"}}}`)
+	requireGeminiImageBillingTier(t, body, "8K")
+
+	// snake_case & resolution (Interactions API)
+	body = []byte(`{"generation_config":{"image_config":{"image_size":"8k"}}}`)
+	requireGeminiImageBillingTier(t, body, "8K")
+
+	body = []byte(`{"generation_config":{"image_config":{"resolution":"8K"}}}`)
+	requireGeminiImageBillingTier(t, body, "8K")
+
+	// response_format object & array (Interactions API ImageResponseFormat)
+	body = []byte(`{"response_format":{"type":"image","image_size":"8K"}}`)
+	requireGeminiImageBillingTier(t, body, "8K")
+
+	body = []byte(`{"response_format":[{"type":"text"},{"type":"image","imageSize":"4K"}]}`)
+	requireGeminiImageBillingTier(t, body, "4K")
+}
+
+// 严格提取器与上游的宽松提取器必须认同一批写法：准入按严格结果定价，用量按宽松结果落库，
+// 两边不一致就会出现“准入 2K、实际 8K”。
+func TestGeminiImageInputSizeStrictMatchesLenientExtractor(t *testing.T) {
+	for _, body := range []string{
+		`{}`,
+		`{"generationConfig":{"imageConfig":{"imageSize":"8K"}}}`,
+		`{"generationConfig":{"image_config":{"image_size":"8K"}}}`,
+		`{"generation_config":{"imageConfig":{"resolution":"4K"}}}`,
+		`{"generation_config":{"response_format":{"type":"image","image_size":"8K"}}}`,
+		`{"generationConfig":{"responseFormat":[{"type":"text"},{"type":"image","resolution":"1K"}]}}`,
+		`{"imageConfig":{"imageSize":"4K"}}`,
+		`{"image_config":{"resolution":"8K"}}`,
+		`{"responseFormat":{"type":"image","imageSize":"1K"}}`,
+	} {
+		strict, err := resolveGeminiImageInputSizeStrict([]byte(body))
+		require.NoError(t, err, body)
+		require.Equal(t, extractGeminiImageInputSize([]byte(body)), strict, body)
+	}
+}
+
+// 同一请求里写了两个不同尺寸时，上游按哪个出图无法确认，必须拒绝而不是挑一个计费。
+func TestGeminiImageInputSizeStrictRejectsConflictingSpellings(t *testing.T) {
+	for _, body := range []string{
+		`{"generationConfig":{"imageConfig":{"imageSize":"1K"}},"response_format":{"type":"image","image_size":"8K"}}`,
+		`{"generation_config":{"image_config":{"image_size":"1K","image_size":"8K"}}}`,
+		`{"generation_config":{"image_config":{"image_size":"1K","resolution":"4K"}}}`,
+	} {
+		_, err := resolveGeminiImageInputSizeStrict([]byte(body))
+		require.ErrorIs(t, err, ErrModelPricingUnavailable, body)
+	}
 }
 
 // TestExtractImageSize_CaseInsensitive 测试大小写不敏感
@@ -109,7 +165,7 @@ func TestExtractImageSize_EmptySize(t *testing.T) {
 
 // TestExtractImageSize_InvalidSize 测试显式无效尺寸不能回落到默认 2K
 func TestExtractImageSize_InvalidSize(t *testing.T) {
-	for _, imageSize := range []string{"3K", "8K", "invalid"} {
+	for _, imageSize := range []string{"3K", "16K", "invalid"} {
 		body := []byte(`{"generationConfig":{"imageConfig":{"imageSize":"` + imageSize + `"}}}`)
 		_, err := geminiImageBillingTier(body)
 		require.ErrorIs(t, err, ErrModelPricingUnavailable)
@@ -124,7 +180,7 @@ func requireGeminiImageBillingTier(t *testing.T, body []byte, expected string) {
 }
 
 func geminiImageBillingTier(body []byte) (string, error) {
-	inputSize, err := extractGeminiImageInputSizeStrict(body)
+	inputSize, err := resolveGeminiImageInputSizeStrict(body)
 	if err != nil {
 		return "", err
 	}

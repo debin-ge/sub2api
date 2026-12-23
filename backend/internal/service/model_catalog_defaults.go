@@ -32,6 +32,8 @@ func DefaultModelCatalogIDs(platform string) []string {
 		ids = []string{DefaultCommandCodeTestModel}
 	case PlatformCline:
 		ids = []string{DefaultClineTestModel, DefaultClinePassTestModel}
+	case PlatformOllamaCloud:
+		ids = DefaultOllamaCloudModelIDs()
 	case PlatformTypeSafe:
 		ids = []string{typesafe.JevLatestModel}
 	case PlatformGrok:

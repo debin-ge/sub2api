@@ -6,6 +6,18 @@ import (
 	"strings"
 )
 
+// openAISelectedPricingContext scopes a pricing check to the platform of the
+// account that was actually selected. An account-pool request carries several
+// candidate platforms and no resolved one, so a channel lookup on its ctx could
+// match another platform's mapping or price row. The returned ctx is only for
+// the check; the request keeps its candidate pool.
+func openAISelectedPricingContext(ctx context.Context, account *Account) context.Context {
+	if account == nil || account.Platform == "" || !openAICompositePoolActive(ctx) {
+		return ctx
+	}
+	return WithResolvedTargetPlatform(ctx, account.Platform)
+}
+
 // ValidateSelectedOpenAIModelPricing verifies token pricing for the model that
 // a selected OpenAI-compatible account will actually send upstream. It is used
 // before HTTP forwarding and for every Responses WebSocket turn.
@@ -26,6 +38,7 @@ func (s *OpenAIGatewayService) ValidateSelectedOpenAIModelPricing(
 	if s == nil {
 		return fmt.Errorf("%w: OpenAI gateway billing service unavailable", ErrModelPricingUnavailable)
 	}
+	ctx = openAISelectedPricingContext(ctx, account)
 	pricingRequestedModel := requestedModel
 	mapping := ChannelMappingResult{MappedModel: requestedModel}
 	if identity, ok := resolvedChannelPricingIdentityFromContext(ctx, requestedModel); ok {
@@ -73,6 +86,7 @@ func (s *OpenAIGatewayService) ValidateSelectedOpenAIMessagesPricing(
 	if s == nil {
 		return fmt.Errorf("%w: OpenAI gateway billing service unavailable", ErrModelPricingUnavailable)
 	}
+	ctx = openAISelectedPricingContext(ctx, account)
 	if strings.TrimSpace(channelMapping.MappedModel) == "" {
 		channelMapping.MappedModel = requestedModel
 	}
@@ -219,6 +233,7 @@ func (s *OpenAIGatewayService) enforceResolvedOpenAITokenPricing(
 	if account == nil {
 		return fmt.Errorf("%w: account is nil", ErrModelPricingUnavailable)
 	}
+	ctx = openAISelectedPricingContext(ctx, account)
 	upstreamModel = strings.TrimSpace(upstreamModel)
 	models := openAIPricingGuardModels{
 		Requested: strings.TrimSpace(requestedModel),

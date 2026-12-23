@@ -333,4 +333,27 @@ describe('UsageFilters — native compaction filter', () => {
     expect(filters.native_compaction_v2).toBe(true)
     expect(wrapper.emitted('change')).toBeTruthy()
   })
+
+  // 压缩筛选对用量列表与两种排行都有效；清理接口不支持它，错误列表没有这一字段。
+  it.each([
+    ['usage', true],
+    ['ranking', true],
+    ['key-ranking', true],
+    ['cleanup', false],
+    ['errors', false],
+  ] as const)('shows the compaction filter in %s mode: %s', (mode, visible) => {
+    const wrapper = mount(UsageFilters, {
+      props: {
+        modelValue: defaultFilters(),
+        exporting: false,
+        startDate: '2026-05-01',
+        endDate: '2026-05-28',
+        showActions: false,
+        modelOptions: [],
+        mode,
+      },
+      global: { stubs: { Select: true, Teleport: true } },
+    })
+    expect(wrapper.text().includes('Request Kind')).toBe(visible)
+  })
 })

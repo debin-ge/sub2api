@@ -137,7 +137,7 @@ describe('consoleNav feature flags', () => {
 describe('consoleNav simple mode', () => {
   it('filters hideInSimpleMode items on the console area', () => {
     const ctx = makeCtx({ simple: true })
-    expect(flattenPaths(filterGroups(buildConsoleGroups(ctx), ctx)).sort()).toEqual(['/dashboard', '/keys', '/monitor', '/profile', '/settings/mcp'].sort())
+    expect(flattenPaths(filterGroups(buildConsoleGroups(ctx), ctx)).sort()).toEqual(['/dashboard', '/keys', '/available-channels', '/monitor', '/profile', '/settings/mcp'].sort())
   })
 
   it('appends API keys before settings and drops the personal section on the admin area', () => {
@@ -150,6 +150,25 @@ describe('consoleNav simple mode', () => {
     expect(paths).not.toContain('/admin/users')
     expect(paths).not.toContain('/admin/channels/pricing')
     expect(groups.find((g) => g.key.startsWith('my-'))).toBeUndefined()
+  })
+
+  // 移植上游 AppSidebar.channels.spec.ts：简单模式下两个公开开关各自独立生效，且每个入口只出现一次。
+  it.each([
+    { availableChannels: true, channelMonitor: true },
+    { availableChannels: true, channelMonitor: false },
+    { availableChannels: false, channelMonitor: true },
+  ])('honors both channel switches independently in simple mode (%o)', (flags) => {
+    const ctx = makeCtx({ simple: true, flags })
+    const admin = flattenPaths(filterGroups(buildAdminGroups(ctx), ctx))
+    const console = flattenPaths(filterGroups(buildConsoleGroups(ctx), ctx))
+    const count = (paths: string[], path: string) => paths.filter((p) => p === path).length
+    for (const paths of [admin, console]) {
+      expect(count(paths, '/available-channels')).toBe(flags.availableChannels ? 1 : 0)
+      expect(count(paths, '/monitor')).toBe(flags.channelMonitor ? 1 : 0)
+      expect(count(paths, '/subscriptions')).toBe(0)
+    }
+    expect(count(admin, '/admin/channels/monitor')).toBe(flags.channelMonitor ? 1 : 0)
+    expect(count(console, '/admin/channels/monitor')).toBe(0)
   })
 })
 

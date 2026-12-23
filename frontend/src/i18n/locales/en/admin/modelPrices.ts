@@ -210,7 +210,7 @@ export default {
     },
     imageTiers: {
       title: 'Per-image tier prices (optional)',
-      hint: 'Configure 1K, 2K and 4K independently; unconfigured tiers fall back to the default per-image price (2K at 1.5x, 4K at 2x).',
+      hint: 'Configure 1K, 2K, 4K and 8K independently; unconfigured tiers fall back to the default per-image price (2K at 1.5x, 4K at 2x, 8K at 4x).',
       label: '{tier} per-image price',
       inherit: 'Inherit default price'
     },
@@ -231,7 +231,7 @@ export default {
       label: 'Billing mode',
       hint: {
         token: 'Bill by tokens. Text token prices apply to chat; token-priced image generation uses only the two prices under "Image generation by token". Per-image prices do not belong here, and catalog per-image prices are suppressed.',
-        image: 'Bill image generation per image: a default per-image price plus optional 1K/2K/4K tier prices. Catalog token prices (including image token prices) are suppressed, so chat requests are rejected; catalog video prices are disabled.',
+        image: 'Bill image generation per image: a default per-image price plus optional 1K/2K/4K/8K tier prices. Catalog token prices (including image token prices) are suppressed, so chat requests are rejected; catalog video prices are disabled.',
         video: 'Bill by video, using the video pricing below. Inherited token and image prices are dropped.'
       },
       discardNotice: '{count} value(s) entered under other billing modes will not be saved.',

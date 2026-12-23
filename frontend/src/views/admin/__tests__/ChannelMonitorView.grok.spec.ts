@@ -100,6 +100,9 @@ describe('channel monitor Grok provider', () => {
     await flushPromises()
 
     expect(PROVIDERS).toContain(PROVIDER_GROK)
+    // Provider grid mirrors the full backend oneof list (migration 239 CHECK):
+    // openai/anthropic/gemini/grok/antigravity/kimi/zhipu/deepseek/minimax/
+    // opencode_go/ollama_cloud, plus the fork's windsurf.
     const providerButtons = wrapper.findAll('[data-testid^="monitor-provider-"]')
     // glm is a legacy platform ID excluded from new-monitor creation (this dialog is
     // mounted with monitor: null, i.e. create mode), so the grid has one fewer button.

@@ -60,6 +60,8 @@ func EvaluateAccountSchedulingThreshold(account *Account, thresholds map[string]
 		winner = pickLatestResetSchedulingCandidate(grokThresholdCandidates(account, now), threshold, now)
 	case PlatformKimi, PlatformZhipu, PlatformMiniMax, PlatformOpenCodeGo, PlatformCommandCode:
 		winner = pickLatestResetSchedulingCandidate(cnProviderThresholdCandidates(account, decision.Platform, now), threshold, now)
+	case PlatformOllamaCloud:
+		winner = pickLatestResetSchedulingCandidate(ollamaCloudThresholdCandidates(account, now), threshold, now)
 	default:
 		return decision
 	}
@@ -417,6 +419,46 @@ func cnThresholdCandidate(extra map[string]any, provider, window string, now tim
 		scope:       provider,
 		usedPercent: schedulingPercentValue(usedPercent),
 		until:       parseSchedulingResetAt(extra[resetKey], now, maxAge),
+	}
+}
+
+// ollamaCloudThresholdCandidates 读取 ollama_cloud 账号 5h / 7d 滚动窗口的用量快照
+// （由 OllamaCloudUsageService 写入 account.Extra，经 decodeOllamaCloudUsageSnapshot
+// 解出嵌套 struct —— 与 CN 的扁平 extra 键不同构，不复用 cnThresholdCandidate）。
+//
+// 仅 legacy 账号有滚动窗口；credits 型是月度美元信用池、没有窗口 reset 可等，
+// 候选恒空（credits 赗欠告警走余额告警通道，不写 TempUnschedulableUntil）。
+// 快照缺失 / status != ok / 无窗口数据时同样返回 nil —— 宁可不停调也不基于
+// 坏快照误停。窗口语义与 openai/anthropic/kimi 同类：取最晚 reset。
+func ollamaCloudThresholdCandidates(account *Account, now time.Time) []*accountSchedulingThresholdCandidate {
+	if account == nil || account.GetOllamaCloudAccountMode() != AccountModeOllamaLegacy {
+		return nil
+	}
+	snapshot := decodeOllamaCloudUsageSnapshot(account.Extra)
+	if snapshot == nil || snapshot.Status != OllamaCloudUsageStatusOK || snapshot.Data == nil {
+		return nil
+	}
+	return []*accountSchedulingThresholdCandidate{
+		ollamaCloudThresholdCandidate(snapshot.Data.FiveHour, "5h", now, schedulingMax5hResetAge),
+		ollamaCloudThresholdCandidate(snapshot.Data.SevenDay, "weekly", now, schedulingMax7dResetAge),
+	}
+}
+
+// ollamaCloudThresholdCandidate 与其它平台一样把上游投影的重置时间视为不可信：过期或超出
+// 窗口上限的值只让候选失效，不得据此停调。
+func ollamaCloudThresholdCandidate(window *OllamaCloudUsageWindow, label string, now time.Time, maxAge time.Duration) *accountSchedulingThresholdCandidate {
+	if window == nil {
+		return nil
+	}
+	var until *time.Time
+	if window.ResetAt != nil {
+		until = boundedSchedulingTime(*window.ResetAt, now, maxAge)
+	}
+	return &accountSchedulingThresholdCandidate{
+		window:      label,
+		scope:       PlatformOllamaCloud,
+		usedPercent: window.UsedPercent,
+		until:       until,
 	}
 }
 

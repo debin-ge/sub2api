@@ -948,9 +948,11 @@ func (s *BillingRecoveryService) recomputeBaseCost(
 		if err != nil {
 			return nil, err
 		}
-		return s.billingService.CalculateImageTokenCost(
+		cost, err := s.billingService.CalculateImageTokenCost(
 			plan, usage, multiplier, stringOrEmpty(log.ServiceTier), stringOrEmpty(log.ReasoningEffort),
 		)
+		applyIndependentImageTokenRate(apiKey, cost, multiplier, resolveImageRateMultiplier(apiKey, multiplier))
+		return cost, err
 	}
 	if s.resolver != nil && log.GroupID != nil {
 		resolved, err := s.resolver.ResolveStrictToken(ctx, PricingInput{

@@ -16,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 func newPricedGeminiMediaCompatService(
@@ -150,6 +151,8 @@ func TestGeminiCompatFinalMappedImageIdentityAcrossProtocols(t *testing.T) {
 	}
 }
 
+// /v1/responses 的 Gemini 账号由 Gemini 兼容链原生转发（upstream v0.2.32 起禁止其进入
+// Anthropic 协议链），最终映射到的图片型号必须锁进结算结果。
 func TestGeminiResponsesCompatLocksFinalMappedImageIdentity(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	const (
@@ -157,43 +160,22 @@ func TestGeminiResponsesCompatLocksFinalMappedImageIdentity(t *testing.T) {
 		upstreamModel  = "gemini-3-pro-image"
 	)
 	body := []byte(`{"model":"public-image-alias","input":"draw","stream":false}`)
-	upstream := &geminiCompatHTTPUpstreamStub{
-		response: &http.Response{
-			StatusCode: http.StatusOK,
-			Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
-			Body: io.NopCloser(strings.NewReader(strings.Join([]string{
-				`event: message_start`,
-				`data: {"type":"message_start","message":{"id":"msg_image","type":"message","role":"assistant","content":[],"model":"gemini-3-pro-image","usage":{"input_tokens":2}}}`,
-				``,
-				`event: content_block_start`,
-				`data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
-				``,
-				`event: content_block_delta`,
-				`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}`,
-				``,
-				`event: content_block_stop`,
-				`data: {"type":"content_block_stop","index":0}`,
-				``,
-				`event: message_delta`,
-				`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`,
-				``,
-				`event: message_stop`,
-				`data: {"type":"message_stop"}`,
-				``,
-			}, "\n"))),
-		},
-	}
+	upstream := &geminiCompatHTTPUpstreamStub{response: geminiImageSuccessResponse()}
 	cfg := &config.Config{RunMode: config.RunModeStandard}
-	svc := newGatewayPricingGuardService(cfg)
+	guard := newGatewayPricingGuardService(cfg)
 	pricing := NewPricingService(cfg, nil)
 	pricing.pricingData[upstreamModel] = &ModelPriceEntry{
 		InputCostPerToken:  1e-6,
 		OutputCostPerToken: 2e-6,
 		OutputCostPerImage: 0.04,
 	}
-	svc.billingService.pricingService = pricing
-	svc.httpUpstream = upstream
-	svc.pricingGuardRequired = true
+	guard.billingService.pricingService = pricing
+	svc := &GeminiMessagesCompatService{
+		httpUpstream:         upstream,
+		gatewayPricingGuard:  guard,
+		cfg:                  cfg,
+		pricingGuardRequired: true,
+	}
 	account := &Account{
 		ID:          9085,
 		Platform:    PlatformGemini,
@@ -210,7 +192,7 @@ func TestGeminiResponsesCompatLocksFinalMappedImageIdentity(t *testing.T) {
 	}
 	c, _ := newGeminiMediaTestContext(t, "/v1/responses", body)
 
-	result, err := svc.ForwardAsResponses(context.Background(), c, account, body, nil)
+	result, err := svc.ForwardAsResponses(context.Background(), c, account, body)
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -221,7 +203,80 @@ func TestGeminiResponsesCompatLocksFinalMappedImageIdentity(t *testing.T) {
 	require.Equal(t, ImageBillingSize2K, result.ImageSize)
 	require.Equal(t, 1, upstream.calls)
 	require.NotNil(t, upstream.lastReq)
-	require.Contains(t, upstream.lastReq.URL.String(), "/v1/messages")
+	require.Contains(t, upstream.lastReq.URL.String(), "/models/"+upstreamModel+":")
+}
+
+// 无价图片型号在 /v1/responses 上同样在触达上游前被拒绝，错误体用 Responses 协议格式。
+func TestGeminiResponsesCompatRejectsUnpricedImageModelBeforeUpstream(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	body := []byte(`{"model":"public-image-alias","input":"draw","stream":false}`)
+	upstream := &geminiCompatHTTPUpstreamStub{response: geminiImageSuccessResponse()}
+	cfg := &config.Config{RunMode: config.RunModeStandard}
+	svc := &GeminiMessagesCompatService{
+		httpUpstream:         upstream,
+		gatewayPricingGuard:  newGatewayPricingGuardService(cfg),
+		cfg:                  cfg,
+		pricingGuardRequired: true,
+	}
+	account := &Account{
+		ID: 9087, Platform: PlatformGemini, Type: AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"api_key":       "gemini-test-key",
+			"model_mapping": map[string]any{"public-image-alias": "gemini-3-pro-image"},
+		},
+	}
+	c, recorder := newGeminiMediaTestContext(t, "/v1/responses", body)
+
+	_, err := svc.ForwardAsResponses(context.Background(), c, account, body)
+
+	require.ErrorIs(t, err, ErrModelPricingUnavailable)
+	require.Zero(t, upstream.calls)
+	require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+	require.Equal(t, "api_error", gjson.GetBytes(recorder.Body.Bytes(), "error.code").String())
+}
+
+// Interactions 入口（upstream v0.2.32 新增）与其它 Gemini 入口同一准入与结算口径。
+func TestGeminiInteractionsAppliesFinalImagePricingGuard(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const imageModel = "gemini-nano-banana-3"
+	body := []byte(`{"model":"gemini-nano-banana-3","input":"draw","response_format":{"type":"image","image_size":"8K"}}`)
+	account := &Account{
+		ID: 9088, Platform: PlatformGemini, Type: AccountTypeAPIKey,
+		Credentials: map[string]any{"api_key": "gemini-test-key"},
+	}
+	newService := func(entry *ModelPriceEntry) (*GeminiMessagesCompatService, *geminiCompatHTTPUpstreamStub) {
+		upstream := &geminiCompatHTTPUpstreamStub{response: &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body: io.NopCloser(strings.NewReader(`{"id":"int_1","status":"completed","outputs":[
+				{"type":"image","mime_type":"image/png","data":"aW1hZ2U="}],"usage":{"total_input_tokens":2,"total_output_tokens":1}}`)),
+		}}
+		cfg := &config.Config{RunMode: config.RunModeStandard}
+		guard := newGatewayPricingGuardService(cfg)
+		pricing := NewPricingService(cfg, nil)
+		if entry != nil {
+			pricing.pricingData[imageModel] = entry
+		}
+		guard.billingService.pricingService = pricing
+		return &GeminiMessagesCompatService{httpUpstream: upstream, gatewayPricingGuard: guard, cfg: cfg, pricingGuardRequired: true}, upstream
+	}
+
+	svc, upstream := newService(&ModelPriceEntry{InputCostPerToken: 1e-6, OutputCostPerToken: 2e-6, OutputCostPerImage: 0.04})
+	c, _ := newGeminiMediaTestContext(t, "/v1beta/interactions", body)
+	result, _, err := svc.ForwardInteractions(context.Background(), c, account, imageModel, false, body)
+	require.NoError(t, err)
+	require.Equal(t, 1, upstream.calls)
+	require.Equal(t, imageModel, result.BillingModel)
+	require.Equal(t, 1, result.ImageCount)
+	require.Equal(t, ImageBillingSize8K, result.ImageSize)
+
+	unknownTier := []byte(strings.Replace(string(body), `"8K"`, `"16K"`, 1))
+	svc, upstream = newService(&ModelPriceEntry{InputCostPerToken: 1e-6, OutputCostPerToken: 2e-6, OutputCostPerImage: 0.04})
+	c, recorder := newGeminiMediaTestContext(t, "/v1beta/interactions", unknownTier)
+	_, _, err = svc.ForwardInteractions(context.Background(), c, account, imageModel, false, unknownTier)
+	require.ErrorIs(t, err, ErrModelPricingUnavailable)
+	require.Zero(t, upstream.calls)
+	require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
 }
 
 func TestGeminiCompatSimpleModeRejectsUnpricedFinalImageModelBeforeUpstream(t *testing.T) {
@@ -414,7 +469,7 @@ func TestGeminiNativeAllowsImageOnlyCatalogSKUWithoutTokenPrice(t *testing.T) {
 }
 
 func TestGeminiExplicitUnknownImageSizeFailsClosed(t *testing.T) {
-	for _, imageSize := range []string{"3K", "8K", "auto", "invalid", "8192x8192"} {
+	for _, imageSize := range []string{"3K", "16K", "auto", "invalid", "8192x8192"} {
 		t.Run(imageSize, func(t *testing.T) {
 			body := []byte(
 				`{"contents":[{"role":"user","parts":[{"text":"draw"}]}],` +
@@ -453,7 +508,7 @@ func TestGeminiAmbiguousOrNonStringImageSizeFailsClosed(t *testing.T) {
 
 func TestGeminiNativeInvalidImageSizeNeverCallsUpstream(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	body := []byte(`{"generationConfig":{"imageConfig":{"imageSize":"8K"}},"contents":[]}`)
+	body := []byte(`{"generationConfig":{"imageConfig":{"imageSize":"16K"}},"contents":[]}`)
 	upstream := &geminiCompatHTTPUpstreamStub{response: geminiImageSuccessResponse()}
 	svc := &GeminiMessagesCompatService{httpUpstream: upstream, cfg: &config.Config{}}
 	account := &Account{
@@ -485,7 +540,7 @@ func TestGeminiNativeInvalidImageSizeNeverCallsUpstream(t *testing.T) {
 
 func TestAntigravityNativeInvalidImageSizeNeverCallsUpstream(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	body := []byte(`{"generationConfig":{"imageConfig":{"imageSize":"8K"}},"contents":[]}`)
+	body := []byte(`{"generationConfig":{"imageConfig":{"imageSize":"16K"}},"contents":[]}`)
 	upstream := &geminiCompatHTTPUpstreamStub{response: geminiImageSuccessResponse()}
 	svc := &AntigravityGatewayService{httpUpstream: upstream}
 	account := &Account{

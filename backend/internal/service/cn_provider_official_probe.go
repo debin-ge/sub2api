@@ -53,6 +53,10 @@ func cnProviderOfficialQuotaProbeSupported(account *Account) bool {
 		officialHosts = []string{"open.bigmodel.cn", "api.z.ai"}
 	case PlatformMiniMax:
 		officialHosts = []string{"api.minimaxi.com", "api.minimax.io", "api.minimax.com"}
+		// 国内 M Plan 站点 api.minimax.cn 有独立额度端点，只认 https 官方源（见 minimaxQuotaURL）。
+		if isMiniMaxCNBaseURL(ResolveCompatibleGatewayBaseURL(account, account.GetAPIProtocol())) {
+			officialHosts = []string{"api.minimax.cn"}
+		}
 	default:
 		return false
 	}

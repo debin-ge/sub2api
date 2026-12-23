@@ -1648,7 +1648,13 @@ func (s *PricingService) lookupModelPricingForPlatforms(platforms []string, mode
 	}
 
 	// 5. OpenAI 模型回退策略
-	if strings.HasPrefix(lookupCandidates[0], "gpt-") {
+	// 带 ":tag" 的名字（如 gpt-oss:<tag>、gpt-j:6b 等 Ollama/OpenRouter 变体）不属于官方
+	// OpenAI API 模型命名：不进本回退链 —— 否则 matchOpenAIModel 的末端 catch-all 会把未定价的
+	// 带 tag 模型落到 DefaultTestModel("gpt-5.4") 的价卡（$2.5/$15 per MTok）上静默误计并绕过
+	// ollama_cloud 无价门禁；合法基础模型带 ":tag"（如 gpt-5.4:latest、gpt-4o-mini:free）已在
+	// BillingService 剥 tag 二级确定性查价中命中。无 tag 的连字符形态如 Antigravity 的
+	// "gpt-oss-120b-medium" 不在排除内，保持进 OpenAI 链的既有行为。
+	if strings.HasPrefix(lookupCandidates[0], "gpt-") && !strings.Contains(lookupCandidates[0], ":") {
 		if pricing := s.matchOpenAIModel(lookupCandidates[0]); inferredOpenAIPricingCandidateAllowed(lookupCandidates[0], pricing) {
 			return pricing, basePricingPlatform(platforms)
 		}
@@ -1922,13 +1928,13 @@ func normalizeModelNameForPricing(model string) string {
 	return normalizeAntigravityClaudeTierAlias(normalizeGeminiThinkingTierAlias(model))
 }
 
-// normalizeAntigravityClaudeTierAlias maps Antigravity's Claude 5.5 thinking-tier
+// normalizeAntigravityClaudeTierAlias maps Antigravity's Claude thinking-tier
 // model IDs (claude-opus-5-5-high, claude-sonnet-5-5-low, ...) to the public base
 // model. Like the Gemini tiers, the suffix selects reasoning depth rather than a
 // separate token rate; without this the IDs fall into substring family matching
 // and are billed as claude-opus-5 / claude-sonnet-4-5.
 func normalizeAntigravityClaudeTierAlias(model string) string {
-	for _, baseModel := range []string{"claude-opus-5-5", "claude-sonnet-5-5"} {
+	for _, baseModel := range []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5-6", "claude-sonnet-5-6"} {
 		for _, tier := range []string{"-high", "-low", "-medium"} {
 			if model == baseModel+tier {
 				return baseModel
@@ -1944,12 +1950,9 @@ func isAntigravityThinkingTierAlias(model string) bool {
 	return normalizeGeminiThinkingTierAlias(model) != model || normalizeAntigravityClaudeTierAlias(model) != model
 }
 
-// geminiThinkingTierSuffixes are the reasoning-depth suffixes Antigravity and
-// third-party Gemini relays append to a public model ID.
-var geminiThinkingTierSuffixes = []string{"-high", "-medium", "-low", "-tiered"}
-
 // normalizeGeminiThinkingTierAlias maps any Gemini thinking-tier model ID
-// (gemini-<model>-high/-medium/-low/-tiered) to its public base model. The tier
+// (gemini-<model>-high/-medium/-low/-tiered/..., the full list is
+// geminiThinkingTierSuffixes) to its public base model. The tier
 // controls reasoning behavior, not the published token rate, so tier requests
 // stay on the base model's price card.
 //
@@ -1991,6 +1994,17 @@ func (s *PricingService) matchByModelFamily(model string) *ModelPriceEntry {
 			return pricing
 		}
 		return claude52FallbackPricing
+	}
+	// 5.6 has the same published rates as 5.5. Never inherit custom 5.5
+	// prices or let a stale catalog match the more expensive Opus 5 family.
+	if id := claude.Claude56ModelID(model); id != "" {
+		if pricing, ok := s.pricingData[id]; ok {
+			return pricing
+		}
+		if id == "claude-opus-5-6" {
+			return claudeOpus55FallbackPricing
+		}
+		return claudeSonnet55FallbackPricing
 	}
 	if claude.IsOpus55(model) {
 		if pricing, ok := s.pricingData["claude-opus-5-5"]; ok {
@@ -2110,7 +2124,7 @@ func (s *PricingService) matchByModelFamily(model string) *ModelPriceEntry {
 	for _, pattern := range lookups {
 		for key, pricing := range s.pricingData {
 			keyLower := strings.ToLower(key)
-			if matched.name == "opus-5" && claude.IsOpus55(keyLower) {
+			if matched.name == "opus-5" && (claude.IsOpus55(keyLower) || claude.Claude56ModelID(keyLower) == "claude-opus-5-6") {
 				continue
 			}
 			if strings.Contains(keyLower, pattern) {
@@ -2146,6 +2160,12 @@ func (s *PricingService) matchOpenAIModel(model string) *ModelPriceEntry {
 			return pricing
 		}
 		return openAIGPT61TerraFallbackPricing
+	}
+	if base := openai.GPT63ModelID(model); base != "" {
+		if pricing, ok := s.pricingData[base]; ok {
+			return pricing
+		}
+		return openAIGPT62AstraFallbackPricing // Same published token rates ($8/$40 per 1M).
 	}
 	if base := openai.GPT62ModelID(model); base != "" {
 		if pricing, ok := s.pricingData[base]; ok {
@@ -2240,7 +2260,7 @@ func (s *PricingService) matchOpenAIModel(model string) *ModelPriceEntry {
 
 	// Remote price mirrors can lag new releases. Never bill GPT Image 2.5 / 2.6
 	// using the older image model's rates when its entry is absent.
-	if model == "gpt-image-2.6-flare" || model == "gpt-image-2.6-sunburst" {
+	if isGPTImage26Model(model) {
 		return openAIGPTImage25FallbackPricing
 	}
 	for _, imageModel := range []string{"gpt-image-2.5-flare", "gpt-image-2.5-sunburst"} {

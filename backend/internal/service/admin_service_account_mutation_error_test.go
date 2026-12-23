@@ -108,7 +108,7 @@ func TestAdminServiceUpdateAccount_PostUpdateShadowFailureCarriesAllMutationIDs(
 func TestAdminServiceClearAndSet_PostWriteFailuresCarryMutationID(t *testing.T) {
 	t.Run("clear account error", func(t *testing.T) {
 		clearErr := errors.New("clear rate limit failed")
-		repo := &accountMutationReceiptRepo{clearRateLimitErr: clearErr}
+		repo := &accountMutationReceiptRepo{account: &Account{ID: 4, Platform: PlatformOpenAI}, clearRateLimitErr: clearErr}
 		svc := &adminServiceImpl{accountRepo: repo}
 
 		_, err := svc.ClearAccountError(context.Background(), 4)
@@ -122,7 +122,8 @@ func TestAdminServiceClearAndSet_PostWriteFailuresCarryMutationID(t *testing.T) 
 		repo := &accountMutationReceiptRepo{getByIDErr: reloadErr}
 		svc := &adminServiceImpl{accountRepo: repo}
 
-		_, err := svc.SetAccountSchedulable(context.Background(), 5, true)
+		// 启用调度前会先读账号做 Ollama 定价门禁（尚未写入）；停用路径才是“写入后重载失败”。
+		_, err := svc.SetAccountSchedulable(context.Background(), 5, false)
 
 		require.ErrorIs(t, err, reloadErr)
 		require.Equal(t, []int64{5}, AccountMutationIDsFromError(err))
@@ -131,7 +132,7 @@ func TestAdminServiceClearAndSet_PostWriteFailuresCarryMutationID(t *testing.T) 
 
 func TestAdminServiceClearAndSet_NotFoundDoesNotCarryMutationID(t *testing.T) {
 	t.Run("clear account error", func(t *testing.T) {
-		repo := &accountMutationReceiptRepo{clearErrorErr: ErrAccountNotFound}
+		repo := &accountMutationReceiptRepo{account: &Account{ID: 40, Platform: PlatformOpenAI}, clearErrorErr: ErrAccountNotFound}
 		svc := &adminServiceImpl{accountRepo: repo}
 
 		_, err := svc.ClearAccountError(context.Background(), 40)
@@ -144,7 +145,7 @@ func TestAdminServiceClearAndSet_NotFoundDoesNotCarryMutationID(t *testing.T) {
 		repo := &accountMutationReceiptRepo{setSchedulableErr: ErrAccountNotFound}
 		svc := &adminServiceImpl{accountRepo: repo}
 
-		_, err := svc.SetAccountSchedulable(context.Background(), 50, true)
+		_, err := svc.SetAccountSchedulable(context.Background(), 50, false)
 
 		require.ErrorIs(t, err, ErrAccountNotFound)
 		require.Empty(t, AccountMutationIDsFromError(err))

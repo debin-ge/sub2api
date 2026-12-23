@@ -9,6 +9,8 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/observability"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/sysutil"
+	"github.com/Wei-Shaw/sub2api/internal/server/drain"
 	"github.com/gin-gonic/gin"
 )
 
@@ -34,7 +36,10 @@ func RegisterCommonRoutes(r *gin.Engine, cfg *config.Config, version string) {
 
 	// version/slot 是外部发布编排的稳定身份契约。APP_SLOT 未配置表示普通部署；
 	// 一旦配置，只接受 blue/green，避免拼写错误的实例被判定为健康。
-	r.GET("/health", healthHandler(version, os.Getenv("APP_SLOT")))
+	// 同时支持 GET 与 HEAD，兼容负载均衡器与 curl -I 探针。
+	health := healthHandler(version, os.Getenv("APP_SLOT"))
+	r.GET("/health", health)
+	r.HEAD("/health", health)
 
 	// Claude Code 遥测日志（忽略，直接返回200）
 	r.POST("/api/event_logging/batch", func(c *gin.Context) {
@@ -64,10 +69,15 @@ func healthHandler(version, slot string) gin.HandlerFunc {
 
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store, max-age=0")
+		c.Header(sysutil.BootIDHeader, sysutil.BootID())
 		status := "ok"
 		statusCode := http.StatusOK
-		if !validSlot {
+		switch {
+		case !validSlot:
 			status = "error"
+			statusCode = http.StatusServiceUnavailable
+		case drain.Draining():
+			status = "draining"
 			statusCode = http.StatusServiceUnavailable
 		}
 		c.JSON(statusCode, healthPayload{

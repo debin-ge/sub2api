@@ -44,6 +44,10 @@ func TestNormalizeInboundEndpoint(t *testing.T) {
 		{"/v3/contents/generations/tasks/video_0123456789abcdef0123456789abcdef", EndpointVideoTasks},
 		{"/v1/contents/generations/tasks", EndpointVideoTasks},
 		{"/contents/generations/tasks/video_0123456789abcdef0123456789abcdef/content", EndpointVideoTasks},
+		{"/v1/files", EndpointFiles},
+		{"/v1/files/file-aabbccddeeff001122334455", EndpointFiles},
+		{"/files", EndpointFiles},
+		{"/files/file-aabbccddeeff001122334455", EndpointFiles},
 		{"/v1beta/models", EndpointGeminiModels},
 		{"/v1beta/cachedContents", EndpointGeminiCachedContents},
 		{"/v1beta/cachedContents/gfo2i2haszm3wbwiyivyok5cyddubfwsr77efg7h", EndpointGeminiCachedContents},
@@ -128,6 +132,7 @@ func TestDeriveUpstreamEndpoint(t *testing.T) {
 		{"openai responses compact", EndpointResponses, "/openai/v1/responses/compact", service.PlatformOpenAI, "/v1/responses/compact"},
 		{"openai responses nested", EndpointResponses, "/openai/v1/responses/compact/detail", service.PlatformOpenAI, "/v1/responses/compact/detail"},
 		{"openai responses input tokens", EndpointResponsesInputTokens, "/v1/responses/input_tokens", service.PlatformOpenAI, EndpointResponsesInputTokens},
+		{"openai files staging", EndpointFiles, "/v1/files/file-123", service.PlatformOpenAI, EndpointFiles},
 
 		// OpenAI — compact, raw path carries the derivable "/compact"
 		// (or nested) suffix, which must be preserved on the upstream

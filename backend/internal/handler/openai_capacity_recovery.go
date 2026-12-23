@@ -192,6 +192,11 @@ func (s *OpenAICapacityRecoveryState) BeginSameAccountRetry(accountID int64, fai
 	if s == nil || s.Exhausted() {
 		return 0, 0, false
 	}
+	// 上游明确要求等待的时长超过单次同号重试预算时，原地重放必然再次降载：
+	// 不占用同账号重试，直接换号，整池扫完再由轮次退避决定何时重来。
+	if failoverErr != nil && !failoverErr.RetryableOnSameAccount && failoverErr.UpstreamRetryAfter > maxRequestScopedRetryDelay {
+		return s.retries[accountID], 0, false
+	}
 	allowed := s.sameAccountAttemptsAllowedThisRound()
 	count := s.retries[accountID]
 	if allowed <= 0 || count >= allowed {

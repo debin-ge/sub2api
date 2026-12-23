@@ -29,6 +29,7 @@ type AvailableGroupRef struct {
 	ImagePrice1K         *float64
 	ImagePrice2K         *float64
 	ImagePrice4K         *float64
+	ImagePrice8K         *float64
 	VideoRateIndependent bool
 	VideoRateMultiplier  float64
 	VideoPrice480P       *float64
@@ -123,6 +124,7 @@ func (s *ChannelService) listAvailable(ctx context.Context, opts availableListOp
 			ImagePrice1K:         g.ImagePrice1K,
 			ImagePrice2K:         g.ImagePrice2K,
 			ImagePrice4K:         g.ImagePrice4K,
+			ImagePrice8K:         g.ImagePrice8K,
 			VideoRateIndependent: g.VideoRateIndependent,
 			VideoRateMultiplier:  g.VideoRateMultiplier,
 			VideoPrice480P:       g.VideoPrice480P,
@@ -202,23 +204,24 @@ func channelBoundGroups(ch *Channel, groupByID map[int64]AvailableGroupRef, _ []
 }
 
 // AvailableImageDisplayPricing 为模型广场的图片计费模型合成展示档位价，使展示与实收一致。
-// 每档（1K/2K/4K）的价格优先级为：分组图片价 > 渠道同档位价 > 渠道默认按次价。
+// 1K/2K/4K 的价格优先级为：分组图片价 > 渠道同档位价 > 渠道默认按次价；8K 只在分组图片价
+// 或渠道 8K 档位价显式配置时展示，不回落到渠道默认按次价。
 // 分组未配置任何图片价、定价为空或不是图片模式时原样返回。返回值是独立克隆，
 // 不会修改渠道缓存中共享的定价对象。
 func AvailableImageDisplayPricing(p *ChannelModelPricing, g AvailableGroupRef) *ChannelModelPricing {
 	if p == nil || p.BillingMode != BillingModeImage {
 		return p
 	}
-	if g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil {
+	if g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil && g.ImagePrice8K == nil {
 		return p
 	}
 
 	channelTierPrice := func(label string) *float64 {
-		for i := range p.Intervals {
-			if strings.EqualFold(strings.TrimSpace(p.Intervals[i].TierLabel), label) &&
-				p.Intervals[i].PerRequestPrice != nil {
-				return p.Intervals[i].PerRequestPrice
-			}
+		if explicit := explicitChannelTierPrice(p, label); explicit != nil {
+			return explicit
+		}
+		if label == ImageBillingSize8K {
+			return nil
 		}
 		return p.PerRequestPrice
 	}
@@ -230,6 +233,7 @@ func AvailableImageDisplayPricing(p *ChannelModelPricing, g AvailableGroupRef) *
 		{label: ImageBillingSize1K, groupPrice: g.ImagePrice1K},
 		{label: ImageBillingSize2K, groupPrice: g.ImagePrice2K},
 		{label: ImageBillingSize4K, groupPrice: g.ImagePrice4K},
+		{label: ImageBillingSize8K, groupPrice: g.ImagePrice8K},
 	}
 
 	clone := p.Clone()

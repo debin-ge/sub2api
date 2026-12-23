@@ -340,6 +340,124 @@ func parseAccountStatsPricingOptions(options ...any) (time.Time, string, string)
 
 type accountStatsPlatform string
 
+// applyAccountStatsCostWithTurns evaluates account stats cost per turn when a
+// single downstream request executed multiple internal turns (such as server-side
+// video_read), preventing aggregate token counts from crossing long-context tiers
+// while still charging per-request rules and ApplyPricingToAccountStats once.
+// options are the same request-time / platform / long-context / price-factor
+// options applyAccountStatsCost accepts.
+func applyAccountStatsCostWithTurns(
+	ctx context.Context,
+	usageLog *UsageLog,
+	cs *ChannelService, bs *BillingService,
+	accountID int64, groupID int64,
+	upstreamModel, requestedModel string,
+	tokens UsageTokens,
+	turnUsages []OpenAIUsage,
+	totalCost float64,
+	options ...any,
+) {
+	if len(turnUsages) == 0 {
+		applyAccountStatsCost(
+			ctx, usageLog, cs, bs, accountID, groupID, upstreamModel, requestedModel,
+			tokens, totalCost, options...,
+		)
+		return
+	}
+	model := upstreamModel
+	if model == "" {
+		model = requestedModel
+	}
+	if usageLog == nil || cs == nil || model == "" {
+		return
+	}
+	channel, err := cs.GetChannelForGroup(ctx, groupID)
+	if err != nil || channel == nil {
+		return
+	}
+	requestCount := 1
+	if usageLog.ImageCount > 0 {
+		requestCount = usageLog.ImageCount
+	}
+	serviceTier := optionalStringValue(usageLog.ServiceTier)
+	pricingAt, accountPlatform, reasoningEffort := parseAccountStatsPricingOptions(options...)
+	if effort := optionalStringValue(usageLog.ReasoningEffort); effort != "" {
+		reasoningEffort = effort
+	}
+	platform := cs.GetGroupPlatform(ctx, groupID)
+	if accountPlatform != "" {
+		platform = accountPlatform
+	}
+
+	// 优先级 1：自定义规则，先命中为准。按次规则整个请求只收一次，token 规则逐轮累计。
+	modelLower := strings.ToLower(model)
+	for _, rule := range channel.AccountStatsPricingRules {
+		if !matchAccountStatsRule(&rule, accountID, groupID) {
+			continue
+		}
+		pricing := findPricingForModel(rule.Pricing, platform, modelLower)
+		if pricing == nil {
+			continue
+		}
+		effortMult := maxReasoningEffortBillingMultiplier(model, reasoningEffort, &ModelPricing{
+			ReasoningEffortMultipliers:   pricing.ReasoningEffortMultipliers,
+			MaxReasoningEffortMultiplier: pricing.MaxReasoningEffortMultiplier,
+		})
+		var sum float64
+		switch pricing.BillingMode {
+		case BillingModePerRequest, BillingModeImage, BillingModeVideo:
+			if cost := calculatePerRequestStatsCost(pricing, requestCount); cost != nil {
+				sum = *cost * effortMult
+			}
+		default:
+			for _, turn := range turnUsages {
+				if cost := calculateTokenStatsCost(pricing, turn.billingUsageTokens()); cost != nil {
+					sum += *cost * effortMult
+				}
+			}
+		}
+		if sum > 0 {
+			usageLog.AccountStatsCost = &sum
+			return
+		}
+		break
+	}
+
+	// 优先级 2：直接使用客户计费（倍率前，整个请求一次）。
+	if channel.ApplyPricingToAccountStats {
+		if totalCost > 0 {
+			cost := totalCost
+			usageLog.AccountStatsCost = &cost
+		}
+		return
+	}
+
+	// 优先级 3：模型价格目录，逐轮按各自的上下文档位与服务层级计算。
+	if bs == nil {
+		return
+	}
+	longContextPricingEnabled := accountStatsLongContextOption(options...)
+	upstreamPriceFactor := accountStatsUpstreamPriceFactorOption(options...)
+	var sum float64
+	for _, turn := range turnUsages {
+		turnTier := serviceTier
+		if turn.HasBillingServiceTier {
+			turnTier = turn.BillingServiceTier
+		}
+		cost := tryModelFilePricing(bs, model, turn.billingUsageTokens(), turnTier, pricingAt, longContextPricingEnabled, reasoningEffort, accountStatsPlatform(platform))
+		if cost == nil {
+			continue
+		}
+		if upstreamPriceFactor > 0 {
+			*cost *= upstreamPriceFactor
+		}
+		sum += *cost
+	}
+	if sum > 0 {
+		usageLog.AccountStatsCost = &sum
+	}
+}
+
 // accountStatsLongContextPricingEnabled 判断账号统计成本是否计入长上下文阶梯。
 // 账号统计成本反映上游实际成本：OpenAI 账号由开关声明上游是否收取长上下文费率；
 // 其它平台没有该开关（accountGate 为 nil），按官方阶梯计。分组开关只决定客户售价，

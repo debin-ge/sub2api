@@ -54,6 +54,7 @@ local current = cjson.decode(raw)
 if current.id ~= ARGV[1] or current.user_id ~= tonumber(ARGV[2]) or current.api_key_id ~= tonumber(ARGV[3]) then return -1 end
 if (current.pending_token or '') ~= ARGV[4] then return -1 end
 if current.status ~= 'processing' then return 2 end
+if (current.upload_claim or '') ~= ARGV[7] then return 2 end
 redis.call('SET', KEYS[1], ARGV[5], 'PX', ARGV[6])
 if ARGV[4] ~= '' then
   redis.call('ZREM', KEYS[2], ARGV[1] .. ':' .. ARGV[4])
@@ -108,12 +109,14 @@ func (s *imageTaskStore) FinishImageTask(ctx context.Context, task *service.Imag
 	if task == nil || (task.Status != service.ImageTaskStatusCompleted && task.Status != service.ImageTaskStatusFailed) || ttl < time.Millisecond {
 		return service.ErrImageTaskUnavailable
 	}
-	data, err := json.Marshal(task)
+	terminal := *task
+	terminal.UploadClaim, terminal.UploadUntil, terminal.ExecutionUntil = "", 0, 0
+	data, err := json.Marshal(&terminal)
 	if err != nil {
 		return err
 	}
 	result, err := imageTaskFinishScript.Run(ctx, s.rdb, []string{imageTaskKey(task.ID), imageTaskPendingKey(task.UserID)},
-		task.ID, task.UserID, task.APIKeyID, task.PendingToken, data, ttl.Milliseconds()).Int()
+		task.ID, task.UserID, task.APIKeyID, task.PendingToken, data, ttl.Milliseconds(), task.UploadClaim).Int()
 	if err != nil {
 		return err
 	}

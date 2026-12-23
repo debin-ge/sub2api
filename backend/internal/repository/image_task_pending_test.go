@@ -152,3 +152,71 @@ func TestImageTaskPendingLegacyRecordStillCompletes(t *testing.T) {
 	_, err = svc.Get(ctx, service.ImageTaskOwner{UserID: 1, APIKeyID: 3}, legacy.ID)
 	require.True(t, errors.Is(err, service.ErrImageTaskNotFound))
 }
+
+func TestImageTaskPendingUploadClaimOwnsTerminalState(t *testing.T) {
+	_, rdb, store := pendingImageTestStore(t)
+	ctx := context.Background()
+	svc := service.NewImageTaskService(store)
+	owner := service.ImageTaskOwner{UserID: 7, APIKeyID: 9}
+	reservation, err := svc.Reserve(ctx, owner, 1)
+	require.NoError(t, err)
+	task, err := svc.CreateReserved(ctx, reservation)
+	require.NoError(t, err)
+	processing, err := store.Get(ctx, task.ID)
+	require.NoError(t, err)
+	claimed := *processing
+	claimed.UploadClaim = "upload-owner"
+	claimed.UploadUntil = time.Now().Add(time.Minute).UnixMilli()
+	won, err := store.CompareAndSwap(ctx, processing, &claimed, 0)
+	require.NoError(t, err)
+	require.True(t, won)
+
+	// A worker that does not hold the claim cannot publish or free the slot.
+	require.NoError(t, svc.Fail(ctx, task.ID, http.StatusBadGateway, json.RawMessage(`{"message":"late"}`)))
+	loser := *processing
+	loser.Status = service.ImageTaskStatusFailed
+	require.NoError(t, store.FinishImageTask(ctx, &loser, time.Hour))
+	got, err := svc.Get(ctx, owner, task.ID)
+	require.NoError(t, err)
+	require.Equal(t, service.ImageTaskStatusProcessing, got.Status)
+	require.Equal(t, int64(1), rdb.ZCard(ctx, imageTaskPendingKey(owner.UserID)).Val())
+
+	winner := claimed
+	winner.Status = service.ImageTaskStatusCompleted
+	winner.Result = json.RawMessage(`{"data":[{"url":"https://storage.test/a"}]}`)
+	require.NoError(t, store.FinishImageTask(ctx, &winner, time.Hour))
+	stored, err := store.Get(ctx, task.ID)
+	require.NoError(t, err)
+	require.Equal(t, service.ImageTaskStatusCompleted, stored.Status)
+	require.Empty(t, stored.UploadClaim)
+	require.Zero(t, stored.UploadUntil)
+	require.Equal(t, int64(0), rdb.ZCard(ctx, imageTaskPendingKey(owner.UserID)).Val())
+}
+
+type imageTaskUploadStub struct{ writes int }
+
+func (s *imageTaskUploadStub) Save(_ context.Context, key, _ string, _ []byte) (string, error) {
+	s.writes++
+	return "https://storage.test/" + key, nil
+}
+
+func TestImageTaskPendingReservedCompletionUploadsOnceAndFreesSlot(t *testing.T) {
+	_, rdb, store := pendingImageTestStore(t)
+	ctx := context.Background()
+	stub := &imageTaskUploadStub{}
+	svc := service.NewImageTaskServiceWithUploader(store, service.NewImageResultUploader(stub, "images/", 0, nil), time.Hour, time.Minute)
+	owner := service.ImageTaskOwner{UserID: 7, APIKeyID: 9}
+	reservation, err := svc.Reserve(ctx, owner, 1)
+	require.NoError(t, err)
+	task, err := svc.CreateReserved(ctx, reservation)
+	require.NoError(t, err)
+	result := json.RawMessage(`{"data":[{"b64_json":"c3ludGhldGlj"}]}`)
+	require.NoError(t, svc.Complete(ctx, task.ID, http.StatusOK, result))
+	require.NoError(t, svc.Complete(ctx, task.ID, http.StatusOK, result))
+	require.Equal(t, 1, stub.writes)
+	got, err := svc.Get(ctx, owner, task.ID)
+	require.NoError(t, err)
+	require.Equal(t, service.ImageTaskStatusCompleted, got.Status)
+	require.NotEmpty(t, got.ImageURL)
+	require.Equal(t, int64(0), rdb.ZCard(ctx, imageTaskPendingKey(owner.UserID)).Val())
+}

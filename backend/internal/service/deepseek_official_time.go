@@ -52,11 +52,14 @@ func isDeepSeekOfficialTimePricedModel(model string) bool {
 
 // deepSeekFallbackAllowedForPlatforms limits the code-owned official card to
 // DeepSeek routing scopes. A model name alone is not enough evidence to apply
-// DeepSeek pricing to an account on another provider platform.
+// DeepSeek pricing to an account on another provider platform. Ollama Cloud is
+// allowed because its published price list carries the same off-peak rates for
+// these SKUs (upstream ollama_cloud_pricing_test.go pins them); the peak
+// multiplier stays exclusive to the DeepSeek platform.
 func deepSeekFallbackAllowedForPlatforms(platforms []string) bool {
 	for _, platform := range normalizePricingPlatforms(platforms) {
 		switch platform {
-		case PlatformDeepSeek, PlatformComposite, ModelPriceOverrideWildcardPlatform:
+		case PlatformDeepSeek, PlatformOllamaCloud, PlatformComposite, ModelPriceOverrideWildcardPlatform:
 			continue
 		default:
 			return false

@@ -98,6 +98,7 @@ func (s *OpenAIGatewayService) ValidateSelectedOpenAIMediaPricing(
 	if s == nil {
 		return fmt.Errorf("%w: OpenAI gateway billing service unavailable", ErrModelPricingUnavailable)
 	}
+	ctx = openAISelectedPricingContext(ctx, account)
 	pricingRequestedModel := requestedModel
 	mapping := ChannelMappingResult{MappedModel: requestedModel}
 	if identity, ok := resolvedChannelPricingIdentityFromContext(ctx, requestedModel); ok {
@@ -156,6 +157,7 @@ func (s *OpenAIGatewayService) ValidateSelectedOpenAIResponsesImagePricing(
 	if s == nil || account == nil {
 		return fmt.Errorf("%w: OpenAI gateway billing service unavailable", ErrModelPricingUnavailable)
 	}
+	ctx = openAISelectedPricingContext(ctx, account)
 
 	mapping := ChannelMappingResult{MappedModel: requestedModel}
 	if s.channelService != nil && groupID != nil {
@@ -196,6 +198,7 @@ func (s *OpenAIGatewayService) enforceResolvedOpenAIMediaPricing(
 	if account == nil {
 		return fmt.Errorf("%w: account is nil", ErrModelPricingUnavailable)
 	}
+	ctx = openAISelectedPricingContext(ctx, account)
 	billingModel = strings.TrimSpace(billingModel)
 	models := openAIPricingGuardModels{
 		Requested: strings.TrimSpace(requestedModel),
@@ -299,7 +302,7 @@ func (s *OpenAIGatewayService) hasResolvableOpenAIImageTierPricingForPlatforms(
 	return err == nil && plan != nil
 }
 
-// anyOpenAIImageTierResolvable 是调度阶段的候选检查：1K/2K/4K 任一档位能解析出计划
+// anyOpenAIImageTierResolvable 是调度阶段的候选检查：1K/2K/4K/8K 任一档位能解析出计划
 // 即可。先用请求上下文里的分组（不打库），解析不出时再回源补全分组媒体价重试一次。
 func (s *OpenAIGatewayService) anyOpenAIImageTierResolvable(
 	ctx context.Context,
@@ -312,7 +315,7 @@ func (s *OpenAIGatewayService) anyOpenAIImageTierResolvable(
 		return false
 	}
 	resolve := func(group *Group) bool {
-		for _, tier := range []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K} {
+		for _, tier := range []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K, ImageBillingSize8K} {
 			plan, err := s.imageBillingResolver().ResolveImageBilling(ctx, ImageBillingInput{
 				Model: model, Platforms: platforms, GroupID: groupID, Group: group, SizeTier: tier,
 			})
@@ -426,7 +429,7 @@ func (s *OpenAIGatewayService) catalogHasMediaPricingForPlatforms(platforms []st
 	case BillingKindImage:
 		// 只看模型价格与内置价（没有分组和渠道）。调度阶段不知道档位，任一档位能
 		// 解析出计划（按张或按 token）即可；转发前会按确切档位再检查一次。
-		for _, tier := range []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K} {
+		for _, tier := range []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K, ImageBillingSize8K} {
 			plan, err := s.imageBillingResolver().ResolveImageBilling(context.Background(), ImageBillingInput{
 				Model: model, Platforms: platforms, SizeTier: tier,
 			})

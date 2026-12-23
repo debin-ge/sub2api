@@ -11,6 +11,10 @@ const (
 	ImageBillingSize1K = "1K"
 	ImageBillingSize2K = "2K"
 	ImageBillingSize4K = "4K"
+	ImageBillingSize8K = "8K"
+
+	// imageBilling16KMinEdge 是 16K UHD 的宽度（15360×8640），从这里起不再属于 8K 档。
+	imageBilling16KMinEdge = 15360
 
 	ImageSizeSourceOutput  = "output"
 	ImageSizeSourceInput   = "input"
@@ -28,7 +32,7 @@ type ImageBillingSizeResolution struct {
 
 // NormalizeImageBillingTierStrictOrDefault accepts the documented default
 // spellings (empty/auto) but rejects every explicit size that is not covered by
-// the configured 1K/2K/4K rate card. Settlement code must use this helper
+// the configured 1K/2K/4K/8K rate card. Settlement code must use this helper
 // instead of coercing future tiers to 2K.
 func NormalizeImageBillingTierStrictOrDefault(size string) (string, error) {
 	size = strings.TrimSpace(size)
@@ -57,10 +61,14 @@ func ClassifyImageBillingTier(size string) (string, bool) {
 		return ImageBillingSize2K, true
 	case "4k":
 		return ImageBillingSize4K, true
+	case "8k":
+		return ImageBillingSize8K, true
 	case "2048x2048", "2048x1152":
 		return ImageBillingSize2K, true
 	case "3840x2160", "2160x3840":
 		return ImageBillingSize4K, true
+	case "7680x4320", "4320x7680", "8192x8192":
+		return ImageBillingSize8K, true
 	}
 
 	width, height, ok := parseImageBillingDimensions(trimmed)
@@ -78,9 +86,11 @@ func ClassifyImageBillingTier(size string) (string, bool) {
 		return ImageBillingSize2K, true
 	case maxEdge <= 4096:
 		return ImageBillingSize4K, true
+	case maxEdge < imageBilling16KMinEdge:
+		return ImageBillingSize8K, true
 	default:
-		// The configured rate card stops at 4K. Treat larger/future output
-		// dimensions as an unknown tier instead of silently borrowing the 4K
+		// The configured rate card stops at 8K. Treat larger/future output
+		// dimensions as an unknown tier instead of silently borrowing the 8K
 		// price; callers use the false result to fail closed before forwarding.
 		return "", false
 	}
@@ -272,6 +282,8 @@ func imageTierRank(tier string) int {
 		return 2
 	case ImageBillingSize4K:
 		return 3
+	case ImageBillingSize8K:
+		return 4
 	default:
 		return 0
 	}
@@ -282,7 +294,7 @@ func normalizeImageSizeBreakdown(in map[string]int) map[string]int {
 		return nil
 	}
 	out := make(map[string]int, len(in))
-	for _, tier := range []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K} {
+	for _, tier := range []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K, ImageBillingSize8K} {
 		if count := in[tier]; count > 0 {
 			out[tier] = count
 		}

@@ -240,6 +240,7 @@ describe('aggregateByPlatformModel', () => {
       image1K: null,
       image2K: null,
       image4K: null,
+      image8K: null,
       video480p: null,
       video720p: null,
       video1080p: null
@@ -446,7 +447,8 @@ describe('aggregateByPlatformModel', () => {
             image_tier_prices: [
               { tier: '1K', price: 0.04 },
               { tier: '2K', price: 0.06 },
-              { tier: '4K', price: 0.08 }
+              { tier: '4K', price: 0.08 },
+              { tier: '8K', price: 0.16 }
             ]
           })
         }]
@@ -458,9 +460,43 @@ describe('aggregateByPlatformModel', () => {
 
     expect(model.billingKind).toBe('image')
     expect(summary?.minPricing.image2K).toBe(0.06)
+    expect(summary?.minPricing.image8K).toBe(0.16)
+    expect(summary?.minPricingRateMultipliers.image8K).toBe(2)
     expect(summary?.minPricing.imageInput).toBe(0.00001)
     expect(summary?.minPricingRateMultipliers.image4K).toBe(2)
-    expect(summary?.minPricingRateMultipliers.imageOutput).toBe(0.8)
+    // 独立图片倍率也作用于图片 token；文本输入仍用分组倍率
+    expect(summary?.minPricingRateMultipliers.imageInput).toBe(2)
+    expect(summary?.minPricingRateMultipliers.imageOutput).toBe(2)
+    expect(summary?.minPricingRateMultipliers.input).toBe(0.8)
+  })
+
+  it('keeps the group multiplier for image input on chat models', () => {
+    const rows: UserAvailableChannel[] = [{
+      name: 'chat',
+      description: '',
+      platforms: [{
+        platform: 'openai',
+        groups: [{
+          id: 1,
+          name: 'image-group',
+          platform: 'openai',
+          subscription_type: 'standard',
+          rate_multiplier: 0.8,
+          image_rate_independent: true,
+          image_rate_multiplier: 2,
+          is_exclusive: false
+        }],
+        supported_models: [{
+          name: 'gpt-vision',
+          platform: 'openai',
+          pricing: price(0.000005, 0.00001, { image_input_price: 0.00001 })
+        }]
+      }]
+    }]
+
+    const model = aggregateByPlatformModel(rows)[0].models[0]
+    expect(model.billingKind).toBe('text')
+    expect(model.standardPricing?.minPricingRateMultipliers.imageInput).toBe(0.8)
   })
 
   it('collects every public group with channel metadata and model pricing', () => {
@@ -594,6 +630,7 @@ describe('aggregateByPlatformModel', () => {
       image1K: null,
       image2K: null,
       image4K: null,
+      image8K: null,
       video480p: null,
       video720p: null,
       video1080p: null

@@ -2,7 +2,7 @@
   <BaseDialog :show="show" :title="t('admin.users.attributes.title')" width="wide" @close="emit('close')">
     <div class="space-y-4">
       <!-- Header with Add Button -->
-      <div class="flex items-center justify-between">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <p class="text-sm zt-ink-3">
           {{ t('admin.users.attributes.description') }}
         </p>
@@ -48,7 +48,7 @@
 
           <!-- Attribute Info -->
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
               <span class="font-medium zt-ink">{{ attr.name }}</span>
               <span class="rounded zt-surface-3 px-1.5 py-0.5 font-mono text-xs zt-ink-3">
                 {{ attr.key }}

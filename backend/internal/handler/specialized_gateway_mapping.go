@@ -116,3 +116,14 @@ func resolveDispatchMappedModelAfterFallback(preferredMappedModel, attemptRoutin
 	}
 	return ""
 }
+
+// channelMappingForSelection returns the mapping the selector may fall back to.
+// Account-pool requests span several platforms and resolve their channel mapping
+// per attempt from the account they get, so a request-level fallback mapping
+// (resolved without a platform) must not steer their selection.
+func channelMappingForSelection(mapping service.ChannelMappingResult, requestedModel string, poolRequest bool) service.ChannelMappingResult {
+	if poolRequest {
+		return service.ChannelMappingResult{MappedModel: requestedModel}
+	}
+	return mapping
+}

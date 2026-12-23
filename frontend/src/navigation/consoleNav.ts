@@ -106,6 +106,17 @@ function customItems(list: CustomMenuItem[]): NavItem[] {
 }
 
 /**
+ * 面向用户的渠道入口。简单模式的管理后台不渲染个人区，与上游 AppSidebar 一致复用同一组入口和开关。
+ */
+function channelItems(ctx: NavContext): NavItem[] {
+  const { t, flags } = ctx
+  return [
+    { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, featureFlag: flags.availableChannels },
+    { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flags.channelMonitor },
+  ]
+}
+
+/**
  * 用户自己的条目（用户端主菜单与管理员「我的账户」共享同一组声明）。
  * withDashboard=false 时不含仪表盘（管理员已有独立仪表盘）。
  * 集合与改版前 buildSelfNavItems 完全一致，只是不再平铺而是按域分组返回。
@@ -134,10 +145,7 @@ export function buildSelfGroups(ctx: NavContext, withDashboard: boolean): NavGro
     {
       key: 'channels',
       label: t('nav.group.channels'),
-      items: [
-        { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flags.availableChannels },
-        { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flags.channelMonitor },
-      ],
+      items: channelItems(ctx),
     },
     {
       key: 'billing',
@@ -172,12 +180,17 @@ export function buildConsoleGroups(ctx: NavContext): NavGroup[] {
 export function buildAdminGroups(ctx: NavContext): NavGroup[] {
   const { t, flags } = ctx
   const settingsItem: NavItem = { path: '/admin/settings', label: t('nav.settings'), icon: CogIcon }
+  const monitorItem: NavItem = {
+    path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flags.channelMonitor,
+  }
   const systemItems: NavItem[] = [
     { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
   ]
-  // 简单模式：改版前在系统设置前插入「API 密钥」，并且不渲染「我的账户」区。
+  // 简单模式：改版前在系统设置前插入「API 密钥」，并且不渲染「我的账户」区；
+  // 渠道的用户侧入口也随之移入管理菜单，各自受公开开关控制。
   if (ctx.isSimpleMode) {
     systemItems.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon })
+    systemItems.push(...channelItems(ctx))
     // 与上游 AppSidebar 一致：简单模式只在 MCP 显式开启时插入入口（opt-in，未加载视为关闭）。
     if (flags.mcp()) systemItems.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon })
   }
@@ -214,9 +227,11 @@ export function buildAdminGroups(ctx: NavContext): NavGroup[] {
           expandOnly: true,
           children: [
             { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
-            { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flags.channelMonitor },
+            monitorItem,
           ],
         },
+        // 简单模式保留监控配置，不展开渠道定价等完整管理菜单（上面的父项在简单模式下隐藏）。
+        ...(ctx.isSimpleMode ? [monitorItem] : []),
         { path: '/admin/model-prices', label: t('nav.modelPrices'), icon: PriceTagIcon },
         { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon, tourId: 'sidebar-channel-manage' },
         { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },

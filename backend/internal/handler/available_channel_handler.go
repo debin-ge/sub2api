@@ -288,6 +288,7 @@ type userAvailableGroup struct {
 	ImagePrice1K         *float64                           `json:"-"`
 	ImagePrice2K         *float64                           `json:"-"`
 	ImagePrice4K         *float64                           `json:"-"`
+	ImagePrice8K         *float64                           `json:"-"`
 	VideoPrice480P       *float64                           `json:"-"`
 	VideoPrice720P       *float64                           `json:"-"`
 	VideoPrice1080P      *float64                           `json:"-"`
@@ -1122,6 +1123,7 @@ func filterUserVisibleGroups(
 			ImagePrice1K:         g.ImagePrice1K,
 			ImagePrice2K:         g.ImagePrice2K,
 			ImagePrice4K:         g.ImagePrice4K,
+			ImagePrice8K:         g.ImagePrice8K,
 			VideoPrice480P:       g.VideoPrice480P,
 			VideoPrice720P:       g.VideoPrice720P,
 			VideoPrice1080P:      g.VideoPrice1080P,
@@ -1162,6 +1164,7 @@ func filterPublicGroups(groups []service.AvailableGroupRef) []userAvailableGroup
 			ImagePrice1K:         g.ImagePrice1K,
 			ImagePrice2K:         g.ImagePrice2K,
 			ImagePrice4K:         g.ImagePrice4K,
+			ImagePrice8K:         g.ImagePrice8K,
 			VideoPrice480P:       g.VideoPrice480P,
 			VideoPrice720P:       g.VideoPrice720P,
 			VideoPrice1080P:      g.VideoPrice1080P,
@@ -1201,6 +1204,7 @@ func availableGroupRefForImagePricing(group userAvailableGroup) service.Availabl
 		ImagePrice1K:         group.ImagePrice1K,
 		ImagePrice2K:         group.ImagePrice2K,
 		ImagePrice4K:         group.ImagePrice4K,
+		ImagePrice8K:         group.ImagePrice8K,
 		VideoRateIndependent: group.VideoRateIndependent,
 		VideoRateMultiplier:  group.VideoRateMultiplier,
 		VideoPrice480P:       group.VideoPrice480P,

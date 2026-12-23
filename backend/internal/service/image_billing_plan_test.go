@@ -276,7 +276,7 @@ func TestResolveImageBillingForceMode(t *testing.T) {
 
 func TestResolveImageBillingRejectsUnknownTier(t *testing.T) {
 	f := newImageBillingFixture(t, nil)
-	plan, err := f.resolve(t, ImageBillingInput{Model: "gemini-2.5-flash-image", SizeTier: "8K"})
+	plan, err := f.resolve(t, ImageBillingInput{Model: "gemini-2.5-flash-image", SizeTier: "16K"})
 	requireImagePlanRejected(t, plan, err, "")
 }
 
@@ -402,6 +402,18 @@ func TestInflightImageEstimateUsesImageBillingPlan(t *testing.T) {
 	cost = d.estimateInflightImageCost(context.Background(), &APIKey{GroupID: &openAIGroup.ID, Group: openAIGroup}, "gpt-image-2",
 		InflightEstimateRequest{ImageSizeTier: ImageBillingSize1K, ImageSize: "1024x1024", ImageQuality: "high"}, 1, 60, 1, 1)
 	require.InDelta(t, 60*8e-6+7033*3e-5, cost, 1e-12, "按 token 按估算预扣")
+
+	// 生图独立倍率只作用于图片 token，提示词仍按分组倍率；没开启时忽略传入的图片倍率。
+	for _, independent := range []bool{true, false} {
+		rateGroup := &Group{ID: 42, Platform: PlatformOpenAI, ImageRateIndependent: independent, ImageRateMultiplier: 1.5}
+		cost = d.estimateInflightImageCost(context.Background(), &APIKey{GroupID: &rateGroup.ID, Group: rateGroup}, "gpt-image-2",
+			InflightEstimateRequest{ImageSizeTier: ImageBillingSize1K, ImageSize: "1024x1024", ImageQuality: "high"}, 1, 60, 0.4, 1.5)
+		imageRate := 0.4
+		if independent {
+			imageRate = 1.5
+		}
+		require.InDelta(t, 60*8e-6*0.4+7033*3e-5*imageRate, cost, 1e-12, "independent=%v", independent)
+	}
 
 	cost = d.estimateInflightImageCost(context.Background(), &APIKey{GroupID: &openAIGroup.ID, Group: openAIGroup}, "gpt-image-future-v99",
 		InflightEstimateRequest{}, 1, 0, 1, 1)

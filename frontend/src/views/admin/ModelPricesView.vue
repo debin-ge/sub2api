@@ -341,7 +341,7 @@ const detail = ref<ModelPriceDetail | null>(null)
 const pendingDelete = ref<ModelPriceListItem | null>(null)
 // 计费方式是权威字段：只提交当前方式的价格，其余方式的继承价由后端屏蔽。
 const billingMode = ref<ModelPriceBillingMode>('token')
-const IMAGE_TIERS = ['1K', '2K', '4K'] as const
+const IMAGE_TIERS = ['1K', '2K', '4K', '8K'] as const
 const videoPricingErrors = ref<string[]>([])
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 

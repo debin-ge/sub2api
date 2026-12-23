@@ -135,6 +135,29 @@ func TestOpenAIGatewayService_EstimateOpenAIImagesCost(t *testing.T) {
 		require.InDelta(t, unit*3*2, cost, 1e-9)
 	})
 
+	// 按 token 出图的余额预检与结算同口径：独立倍率只作用于图片 token，倍率为 0 时图片免费，
+	// 不能因为按分组倍率高估而误拒；倍率更高时也不能低估放行。
+	t.Run("token billed images follow the independent image multiplier", func(t *testing.T) {
+		f := newImageBillingFixture(t, nil)
+		tokenSvc := &OpenAIGatewayService{cfg: cfg, billingService: f.billing, resolver: f.resolver}
+		parsed := &OpenAIImagesRequest{Model: "gpt-image-2", Prompt: "a red fox in the snow", N: 2, Size: "1024x1024", Quality: "high", SizeTier: ImageBillingSize1K}
+		promptCost := float64(estimateTokensForText(parsed.Prompt)) * 8e-6
+		require.Positive(t, promptCost)
+		for _, tt := range []struct {
+			independent     bool
+			imageRate, want float64
+		}{
+			{independent: true, imageRate: 1.5, want: 1.5},
+			{independent: true, imageRate: 0, want: 0},
+			{independent: false, imageRate: 1.5, want: 0.4},
+		} {
+			group := &Group{ID: 5, Platform: PlatformOpenAI, RateMultiplier: 0.4, ImageRateIndependent: tt.independent, ImageRateMultiplier: tt.imageRate}
+			cost, ok := tokenSvc.EstimateOpenAIImagesCost(context.Background(), newAPIKey(group), parsed, "")
+			require.True(t, ok)
+			require.InDelta(t, promptCost*0.4+2*7033*3e-5*tt.want, cost, 1e-12)
+		}
+	})
+
 	t.Run("price unknown fails open", func(t *testing.T) {
 		group := &Group{ID: 5, Platform: PlatformOpenAI, RateMultiplier: 1}
 		parsed := &OpenAIImagesRequest{Model: "totally-unknown-image-model", N: 10, SizeTier: ImageBillingSize1K}

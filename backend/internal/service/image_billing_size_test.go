@@ -17,12 +17,18 @@ func TestClassifyImageBillingTier(t *testing.T) {
 		{name: "explicit 2k landscape", size: "2048x1152", wantTier: "2K", wantOK: true},
 		{name: "explicit 4k landscape", size: "3840x2160", wantTier: "4K", wantOK: true},
 		{name: "explicit 4k portrait", size: "2160x3840", wantTier: "4K", wantOK: true},
+		{name: "explicit 8k landscape", size: "7680x4320", wantTier: "8K", wantOK: true},
+		{name: "explicit 8k square", size: "8192x8192", wantTier: "8K", wantOK: true},
+		{name: "long edge 8k", size: "10880x6120", wantTier: "8K", wantOK: true},
+		{name: "tier string 8k", size: "8k", wantTier: "8K", wantOK: true},
 		{name: "long edge 1k", size: "1024X768", wantTier: "1K", wantOK: true},
 		{name: "long edge 2k", size: "1280x768", wantTier: "2K", wantOK: true},
 		{name: "long edge 4k", size: "2560x1600", wantTier: "4K", wantOK: true},
 		{name: "4k boundary", size: "4096x4096", wantTier: "4K", wantOK: true},
-		{name: "future 8k dimensions", size: "8192x8192", wantOK: false},
-		{name: "oversized single edge", size: "4097x1024", wantOK: false},
+		{name: "just above 4k", size: "4097x1024", wantTier: "8K", wantOK: true},
+		{name: "future 16k dimensions", size: "16384x16384", wantOK: false},
+		{name: "oversized single edge", size: "15360x1024", wantOK: false},
+		{name: "tier string 16k", size: "16K", wantOK: false},
 		{name: "tier string 1k", size: "1k", wantTier: "1K", wantOK: true},
 		{name: "empty", size: "", wantOK: false},
 		{name: "auto", size: "auto", wantOK: false},
@@ -101,17 +107,17 @@ func TestResolveImageBillingSize(t *testing.T) {
 		{
 			name:        "future output tier remains unpriced",
 			inputSize:   "2048x1152",
-			outputSizes: []string{"8K"},
-			wantBilling: "8K",
-			wantOutput:  "8K",
+			outputSizes: []string{"16K"},
+			wantBilling: "16K",
+			wantOutput:  "16K",
 			wantSource:  ImageSizeSourceOutput,
 		},
 		{
 			name:        "future output dimensions remain unpriced",
 			inputSize:   "2048x1152",
-			outputSizes: []string{"8192x8192"},
-			wantBilling: "8192x8192",
-			wantOutput:  "8192x8192",
+			outputSizes: []string{"16384x16384"},
+			wantBilling: "16384x16384",
+			wantOutput:  "16384x16384",
 			wantSource:  ImageSizeSourceOutput,
 		},
 	}
@@ -135,12 +141,12 @@ func TestNormalizeImageBillingTierStrictOrDefault(t *testing.T) {
 		require.Equal(t, ImageBillingSize2K, tier)
 	}
 
-	for _, size := range []string{"1K", "2048x2048", "4096x4096"} {
+	for _, size := range []string{"1K", "2048x2048", "4096x4096", "8K", "8192x8192"} {
 		_, err := NormalizeImageBillingTierStrictOrDefault(size)
 		require.NoError(t, err)
 	}
 
-	for _, size := range []string{"8K", "8192x8192", "largest"} {
+	for _, size := range []string{"16K", "16384x16384", "largest"} {
 		tier, err := NormalizeImageBillingTierStrictOrDefault(size)
 		require.Empty(t, tier)
 		require.ErrorIs(t, err, ErrModelPricingUnavailable)

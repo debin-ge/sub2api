@@ -13,7 +13,9 @@ import (
 // unreliable — the private ChatGPT Codex endpoint, and relays fronting it,
 // commonly report "default" for effective Fast turns, and relays may serve or
 // declare a tier on their own. The observed tier is kept only for audit so
-// mismatches can be reconciled against upstream bills.
+// mismatches can be reconciled against upstream bills. Upstream v0.2.29 made
+// "keep the outbound tier when a relay echoes default" an opt-in per account; here
+// it is the unconditional rule, so that option only silences the audit line.
 type ServiceTierBillingResolution struct {
 	Requested string // tier carried by the request sent upstream ("" when none); also the billed tier
 	Observed  string // tier declared by the upstream response ("" when none)
@@ -60,7 +62,9 @@ func serviceTierCostRank(tier string) (rank int, known bool) {
 
 // codexOAuthResponseTierIsNonAuthoritative reports the known Codex echo: OAuth
 // credentials answer effective Fast turns with service_tier "default". It is
-// expected on every such turn, so it is not worth an audit line.
+// expected on every such turn, so it is not worth an audit line. API-key accounts
+// fronting a Codex relay can declare the same expectation through upstream's
+// accounts.extra.openai_ignore_default_service_tier_downgrade.
 func codexOAuthResponseTierIsNonAuthoritative(observed string) bool {
 	switch normalizeBillingServiceTier(observed) {
 	case "default":
@@ -72,12 +76,13 @@ func codexOAuthResponseTierIsNonAuthoritative(observed string) bool {
 
 // logServiceTierBillingMismatch leaves an audit trail for every request whose
 // upstream-declared tier differs from the billed (requested) tier; matching
-// tiers and the routine Codex OAuth "default" echo are not logged.
+// tiers and the routine "default" echo of Codex OAuth credentials (and of API-key
+// relays opted in via IgnoresOpenAIDefaultServiceTierDowngrade) are not logged.
 func logServiceTierBillingMismatch(component string, account *Account, requestID string, resolution ServiceTierBillingResolution) {
 	if !resolution.Mismatch {
 		return
 	}
-	if account != nil && account.IsOpenAIOAuthLike() && codexOAuthResponseTierIsNonAuthoritative(resolution.Observed) {
+	if account != nil && account.IgnoresOpenAIDefaultServiceTierDowngrade() && codexOAuthResponseTierIsNonAuthoritative(resolution.Observed) {
 		return
 	}
 	attrs := []any{

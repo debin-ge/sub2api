@@ -395,7 +395,7 @@ function addInterval() {
 
 function addMediaTier() {
   const intervals = [...(props.entry.intervals || [])]
-  const labels = ['1K', '2K', '4K', 'HD']
+  const labels = ['1K', '2K', '4K', '8K', 'HD']
   intervals.push({
     min_tokens: 0, max_tokens: null,
     tier_label: props.entry.billing_mode === 'video' ? `rule-${intervals.length + 1}` : labels[intervals.length] || '',

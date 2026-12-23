@@ -884,6 +884,10 @@ func accountRequiresLiveCatalog(account *Account) bool {
 	case PlatformAntigravity:
 		return account.Type == AccountTypeOAuth ||
 			account.Type == AccountTypeUpstream
+	case PlatformOllamaCloud, PlatformTypeSafe:
+		// 这两个平台按 model_mapping / extra.allowed_models 放行，清单外的模型一律拒绝：
+		// 列出实时目录会让客户端看到调不通的型号。
+		return false
 	default:
 		// 与 Anthropic / OpenAI 透传同理：开启透传后 model_mapping 不再限制可用模型，
 		// 因此不能因为账号里残留 mapping 就关掉实时发现，否则 /v1/models 只会回旧型号。
@@ -963,6 +967,9 @@ func configuredAccountModelPatterns(account *Account) []string {
 		}
 	case []string:
 		whitelist = append([]string(nil), raw...)
+	}
+	if len(whitelist) == 0 && (account.IsOllamaCloud() || account.IsTypeSafe()) {
+		whitelist = account.GetConfiguredAllowedModels()
 	}
 	return normalizeCatalogModelIDs(whitelist)
 }

@@ -28,7 +28,7 @@ func resolveGeminiImageBillingIdentity(
 		return geminiImageBillingIdentity{}, nil
 	}
 
-	inputSize, err := extractGeminiImageInputSizeStrict(upstreamBody)
+	inputSize, err := resolveGeminiImageInputSizeStrict(upstreamBody)
 	if err != nil {
 		return geminiImageBillingIdentity{}, err
 	}
@@ -60,6 +60,8 @@ func normalizeGeminiImageSizeTierStrict(inputSize string) (string, error) {
 		return ImageBillingSize2K, nil
 	case ImageBillingSize4K:
 		return ImageBillingSize4K, nil
+	case ImageBillingSize8K:
+		return ImageBillingSize8K, nil
 	default:
 		return "", fmt.Errorf(
 			"%w: Gemini imageSize %q has no configured image billing tier",
@@ -67,6 +69,78 @@ func normalizeGeminiImageSizeTierStrict(inputSize string) (string, error) {
 			inputSize,
 		)
 	}
+}
+
+// resolveGeminiImageInputSizeStrict extends the canonical
+// generationConfig.imageConfig.imageSize lookup with the other spellings Gemini
+// accepts today (snake_case, imageConfig.resolution, response_format objects and
+// arrays — see extractGeminiImageInputSize). Without them an explicit 8K request
+// written in one of those shapes would be admitted and billed as the 2K default.
+// Two different explicit sizes in one body are ambiguous and fail closed.
+func resolveGeminiImageInputSizeStrict(body []byte) (string, error) {
+	canonical, err := extractGeminiImageInputSizeStrict(body)
+	if err != nil {
+		return "", err
+	}
+	resolved := canonical
+	for _, size := range geminiImageInputSizeSpellings(parseRawJSONView(body)) {
+		if resolved == "" {
+			resolved = size
+			continue
+		}
+		if !strings.EqualFold(resolved, size) {
+			return "", fmt.Errorf(
+				"%w: conflicting Gemini image sizes %q and %q make the billing tier ambiguous",
+				ErrModelPricingUnavailable,
+				resolved,
+				size,
+			)
+		}
+	}
+	return resolved, nil
+}
+
+// geminiImageInputSizeSpellings lists every non-empty image size declared
+// anywhere extractGeminiImageInputSize looks, duplicate members included.
+func geminiImageInputSizeSpellings(root gjson.Result) []string {
+	var sizes []string
+	each := func(parent gjson.Result, names []string, visit func(gjson.Result)) {
+		if !parent.IsObject() {
+			return
+		}
+		parent.ForEach(func(key, value gjson.Result) bool {
+			for _, name := range names {
+				if key.Str == name {
+					visit(value)
+					break
+				}
+			}
+			return true
+		})
+	}
+	fromImageConfig := func(config gjson.Result) {
+		each(config, []string{"imageSize", "image_size", "resolution"}, func(value gjson.Result) {
+			if size := strings.TrimSpace(value.String()); size != "" {
+				sizes = append(sizes, size)
+			}
+		})
+	}
+	fromScope := func(scope gjson.Result) {
+		each(scope, []string{"imageConfig", "image_config"}, fromImageConfig)
+		each(scope, []string{"responseFormat", "response_format"}, func(format gjson.Result) {
+			if format.IsArray() {
+				format.ForEach(func(_, item gjson.Result) bool {
+					fromImageConfig(item)
+					return true
+				})
+				return
+			}
+			fromImageConfig(format)
+		})
+	}
+	each(root, []string{"generationConfig", "generation_config"}, fromScope)
+	fromScope(root)
+	return sizes
 }
 
 // extractGeminiImageInputSizeStrict preserves duplicate JSON object members so

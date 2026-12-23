@@ -40,7 +40,8 @@ export const IMAGE_TOKEN_ROWS: PlazaPricingRow[] = [
 export const IMAGE_TIER_ROWS: PlazaPricingRow[] = [
   row('image1K', '1K', 'image', false),
   row('image2K', '2K', 'image', false),
-  row('image4K', '4K', 'image', false)
+  row('image4K', '4K', 'image', false),
+  row('image8K', '8K', 'image', false)
 ]
 
 export const VIDEO_TIER_ROWS: PlazaPricingRow[] = [

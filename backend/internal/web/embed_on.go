@@ -464,7 +464,7 @@ func isFrontendReadRequest(method string) bool {
 }
 
 func isFrontendAssetRequest(c *gin.Context, cleanPath string) bool {
-	if strings.HasPrefix(cleanPath, "assets/") {
+	if isEmbeddedAssetPath(cleanPath) {
 		return true
 	}
 
@@ -491,7 +491,7 @@ func acceptsHTML(c *gin.Context) bool {
 }
 
 func serveMissingFrontendAsset(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
+	c.Header("Cache-Control", missingAssetCacheControl)
 	c.Data(http.StatusNotFound, "text/plain; charset=utf-8", []byte("static asset not found"))
 	c.Abort()
 }

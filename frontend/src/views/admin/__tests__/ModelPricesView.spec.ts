@@ -538,9 +538,9 @@ describe('ModelPricesView', () => {
     // image 档只表示按张：已有的 token 覆盖不属于它，保存时会被丢弃
     expect(wrapper.text()).toContain('admin.modelPrices.billingMode.discardNotice')
 
-    // input[0] 是模型名；image 档只有默认按张价，其后是 1K/2K/4K 档位价
+    // input[0] 是模型名；image 档只有默认按张价，其后是 1K/2K/4K/8K 档位价
     const editorInputs = () => wrapper.findAll('[data-test="editor"] input.input')
-    expect(editorInputs()).toHaveLength(1 + FIELDS_BY_BILLING_MODE.image.length + 3)
+    expect(editorInputs()).toHaveLength(1 + FIELDS_BY_BILLING_MODE.image.length + 4)
     await editorInputs()[1].setValue('0.04')
     const saveButton = wrapper.findAll('button').find((button) => button.text() === 'admin.modelPrices.save')
     await saveButton!.trigger('click')
@@ -689,7 +689,10 @@ describe('ModelPricesView', () => {
       model: 'tiered-image',
       currency: 'USD',
       catalog: { output_cost_per_image: 0.2 },
-      override: { output_cost_per_image: 0.2, intervals: [{ tier_label: '1K', per_request_price: 0.1 }] },
+      override: {
+        output_cost_per_image: 0.2,
+        intervals: [{ tier_label: '1K', per_request_price: 0.1 }, { tier_label: '8K', per_request_price: 0.6 }],
+      },
       effective: { output_cost_per_image: 0.2, intervals: [{ tier_label: '1K', per_request_price: 0.1 }] },
       billing_mode: 'image',
       enabled: true,
@@ -717,6 +720,8 @@ describe('ModelPricesView', () => {
         intervals: [
           { tier_label: '1K', per_request_price: 0.1 },
           { tier_label: '2K', per_request_price: 0.15 },
+          // 已有的 8K 档位价要原样带回，编辑别的档位不能把它丢掉
+          { tier_label: '8K', per_request_price: 0.6 },
         ],
       }),
     }))

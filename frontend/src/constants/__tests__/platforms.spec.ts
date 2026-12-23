@@ -29,6 +29,7 @@ const concretePlatforms = [
   'typesafe',
   'command_code',
   'cline',
+  'ollama_cloud',
   'bytedance',
   'fal',
   'wavespeed',
@@ -81,11 +82,11 @@ describe('platform catalog with a newly registered platform', () => {
     expect(listPlatformIds()).toEqual(concretePlatforms)
     expect(compositePrecedencePlatformIds()).toEqual([
       'anthropic', 'gemini', 'openai', 'antigravity', 'grok',
-      'kimi', 'zhipu', 'deepseek', 'minimax', 'windsurf', 'opencode_go', 'typesafe', 'command_code', 'cline', 'bytedance', 'fal', 'wavespeed', 'runware', 'flova'
+      'kimi', 'zhipu', 'deepseek', 'minimax', 'windsurf', 'opencode_go', 'typesafe', 'command_code', 'cline', 'ollama_cloud', 'bytedance', 'fal', 'wavespeed', 'runware', 'flova'
     ])
     expect(CONCRETE_PLATFORM_OPTIONS.map((option) => option.label)).toEqual([
       'Anthropic', 'OpenAI', 'Gemini', 'Antigravity', 'Grok',
-      'Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax', 'Windsurf', 'OpenCode', 'TypeSafe / Jev', 'Command Code', 'Cline', 'ByteDance', 'fal.ai', 'WaveSpeed', 'Runware', 'Flova'
+      'Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax', 'Windsurf', 'OpenCode', 'TypeSafe / Jev', 'Command Code', 'Cline', 'Ollama Cloud', 'ByteDance', 'fal.ai', 'WaveSpeed', 'Runware', 'Flova'
     ])
     expect(platformLabel('zhipu')).toBe('Zhipu GLM')
     expect(platformLabel('composite')).toBe('Composite')

@@ -137,6 +137,27 @@ func handleOpenAICompatibleGroupAccessSelectionError(
 	return true
 }
 
+func customizeCompositeNoAccountResponse(c *gin.Context, apiKey *service.APIKey, selectionErr error, classification noAccountErrorClassification) noAccountErrorClassification {
+	if apiKey == nil || apiKey.Group == nil || apiKey.Group.Platform != service.PlatformComposite || classification.Status != http.StatusServiceUnavailable {
+		return classification
+	}
+	// 定价配置拒绝不是“没有可用账号”，不得被该关键字的改写规则盖掉真实原因。
+	if classification.PricingUnavailable {
+		return classification
+	}
+	if selectionErr != nil && !errors.Is(selectionErr, service.ErrNoAvailableAccounts) {
+		return classification
+	}
+
+	previousStatus := classification.Status
+	classification.Status, classification.Message = service.ApplyCompositeAccountSelectionErrorRule(c, previousStatus, classification.Message)
+	if classification.Status != previousStatus && classification.RetryAfterSeconds > 0 {
+		c.Writer.Header().Del("Retry-After")
+		classification.applyRetryAfter(c)
+	}
+	return classification
+}
+
 var selectionModelRateLimitedPattern = regexp.MustCompile(`(?:model_rate_limited|rate_limited)=(\d+)`)
 
 // classifySelectionFailureError preserves the scheduler's compact reason when

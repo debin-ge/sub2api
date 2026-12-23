@@ -11,14 +11,15 @@ import (
 // 一次出图请求从上往下找第一个声明了出图方式的层，方式就此锁定，不跨层混用（D5）：
 //
 //	① 分组模型定价卡（groups.model_pricing）
-//	② 分组 1K/2K/4K 图片价；分组「按实际出图张数计费」开关（只作用于专用图片端点）
+//	② 分组 1K/2K/4K/8K 图片价；分组「按实际出图张数计费」开关（只作用于专用图片端点）
 //	③ 渠道模型定价
 //	④ 模型价格（覆盖行或目录，见 ModelPriceEntry.ImageBillingMode）
-//	⑤ 内置价（Grok imagine，只有按张）
+//	⑤ 内置价（Grok imagine、Gemini Nano Banana 3，只有按张）
 //
 // 取价只在同方式的层里找，声明另一种方式的层直接跳过：
 //   - 按张：从声明层往下，每层先看档位价、再看该层默认价，最后看 ⑤。④ 的默认价按
-//     2K ×1.5、4K ×2 推算（沿用现状）。都没有就拒绝。
+//     2K ×1.5、4K ×2、8K ×4 推算；官方按档公布价格的型号（Gemini Nano Banana 3）用
+//     公布价，不按倍数推算。都没有就拒绝。
 //   - 按 token：图片输入价、图片输出价分别从声明层往下找，只认按 token 的层；任一项
 //     找不到就拒绝，不再回退文本价。
 const (
@@ -39,7 +40,7 @@ type ImageBillingInput struct {
 	// Group 提供分组模型定价卡、分组图片价与按张开关。调用方先用
 	// apiKeyWithFreshGroupMediaPricing 之类的方法补全分组媒体价字段。
 	Group *Group
-	// SizeTier 是 1K/2K/4K，空或 auto 按 2K。
+	// SizeTier 是 1K/2K/4K/8K，空或 auto 按 2K。
 	SizeTier string
 	// ImageEndpoint 表示专用图片端点；分组「按实际出图张数计费」开关只作用于它。
 	ImageEndpoint bool
@@ -230,7 +231,8 @@ func (r *ModelPricingResolver) imageBillingLayers(ctx context.Context, in ImageB
 
 	// ② 分组图片价：配了任意一档即声明按张；按张开关只作用于专用图片端点，价格向下层找。
 	if group := in.Group; group != nil {
-		if validConfiguredPrice(group.ImagePrice1K) || validConfiguredPrice(group.ImagePrice2K) || validConfiguredPrice(group.ImagePrice4K) {
+		if validConfiguredPrice(group.ImagePrice1K) || validConfiguredPrice(group.ImagePrice2K) ||
+			validConfiguredPrice(group.ImagePrice4K) || validConfiguredPrice(group.ImagePrice8K) {
 			layers = append(layers, imageBillingLayer{
 				declaredBy: ImageBillingDeclaredByGroupImagePrice,
 				source:     PricingSourceGroup,
@@ -271,18 +273,18 @@ func (r *ModelPricingResolver) imageBillingLayers(ctx context.Context, in ImageB
 	if pricing := r.billingService.pricingService; pricing != nil {
 		platforms := normalizePricingPlatforms(append(append([]string(nil), in.Platforms...), groupPlatform(in.Group)))
 		if entry := pricing.LookupModelPricingStrictForPlatforms(platforms, model); entry != nil {
-			layers = append(layers, modelPriceImageBillingLayer(entry))
+			layers = append(layers, modelPriceImageBillingLayer(entry, model))
 		}
 	}
 
-	// ⑤ 内置价（Grok imagine）。
-	if _, ok := getDefaultGrokImagineImagePrice(model, ImageBillingSize1K); ok {
+	// ⑤ 内置价（Grok imagine、Gemini Nano Banana 3）。
+	if _, ok := builtinPerImageTierPrice(model, ImageBillingSize1K); ok {
 		layers = append(layers, imageBillingLayer{
 			declaredBy: ImageBillingDeclaredByBuiltin,
 			source:     PricingSourceModelPrice,
 			mode:       BillingModeImage,
 			perImage: func(tier string) (float64, bool) {
-				return getDefaultGrokImagineImagePrice(model, tier)
+				return builtinPerImageTierPrice(model, tier)
 			},
 		})
 	}
@@ -342,7 +344,30 @@ func channelRowPerImagePrice(row *ChannelModelPricing, tier string, contextToken
 	return 0, false
 }
 
-func modelPriceImageBillingLayer(entry *ModelPriceEntry) imageBillingLayer {
+// builtinPerImageTierPrice 返回代码内置的官方按档图片价。
+func builtinPerImageTierPrice(model, tier string) (float64, bool) {
+	if price, ok := getDefaultGrokImagineImagePrice(model, tier); ok {
+		return price, true
+	}
+	return getDefaultGeminiNanoBanana3ImagePrice(model, tier)
+}
+
+// publishedCatalogImageTierPrice 返回目录条目应改用的官方按档价：官方各档价格不成倍数的
+// 型号（Gemini Nano Banana 3：4K $0.1130、8K $0.3402，而目录只有 1K 价），按 ×2 / ×4 推算
+// 会少收。运营者覆盖过的条目与目录自带档位价的条目不适用。
+func publishedCatalogImageTierPrice(entry *ModelPriceEntry, model, tier string) (float64, bool) {
+	if entry == nil || entry.BillingMode != "" || entry.OperatorOverride {
+		return 0, false
+	}
+	for _, interval := range entry.Intervals {
+		if strings.EqualFold(strings.TrimSpace(interval.TierLabel), tier) && validConfiguredPrice(interval.PerRequestPrice) {
+			return 0, false
+		}
+	}
+	return getDefaultGeminiNanoBanana3ImagePrice(model, tier)
+}
+
+func modelPriceImageBillingLayer(entry *ModelPriceEntry, model string) imageBillingLayer {
 	declaredBy := ImageBillingDeclaredByModelCatalog
 	if entry.BillingMode != "" {
 		declaredBy = ImageBillingDeclaredByModelOverride
@@ -352,6 +377,9 @@ func modelPriceImageBillingLayer(entry *ModelPriceEntry) imageBillingLayer {
 	case BillingModeImage:
 		layer.mode = BillingModeImage
 		layer.perImage = func(tier string) (float64, bool) {
+			if price, ok := publishedCatalogImageTierPrice(entry, model, tier); ok {
+				return price, true
+			}
 			return entryPerImageTierPrice(entry, tier)
 		}
 	case BillingModeToken:
@@ -397,7 +425,7 @@ func imageBillingModeOfEntry(entry *ModelPriceEntry) BillingMode {
 	return ""
 }
 
-// entryPerImageTierPrice 取模型价格的按张价：先看档位价，再按默认价推算（2K ×1.5、4K ×2）。
+// entryPerImageTierPrice 取模型价格的按张价：先看档位价，再按默认价推算（2K ×1.5、4K ×2、8K ×4）。
 func entryPerImageTierPrice(entry *ModelPriceEntry, tier string) (float64, bool) {
 	if entry == nil {
 		return 0, false
@@ -416,6 +444,8 @@ func entryPerImageTierPrice(entry *ModelPriceEntry, tier string) (float64, bool)
 		return entry.OutputCostPerImage * 1.5, true
 	case ImageBillingSize4K:
 		return entry.OutputCostPerImage * 2, true
+	case ImageBillingSize8K:
+		return entry.OutputCostPerImage * 4, true
 	default:
 		return entry.OutputCostPerImage, true
 	}

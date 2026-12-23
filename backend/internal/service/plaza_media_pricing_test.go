@@ -170,3 +170,45 @@ func TestResolvePlazaMediaPricing_VideoGroupPriceBeatsCatalog(t *testing.T) {
 	tiers := plazaTierMap(media.VideoTiers)
 	require.Equal(t, map[string]float64{VideoBillingResolution720P: 0.05}, tiers)
 }
+
+// 8K 是上游新增的档位：多数模型不支持，只在有显式 8K 价时展示；不展示由默认按张价推算
+// 出来的数字。优先级与结算一致：分组 > 渠道 > 模型价格。
+func TestResolvePlazaMediaPricing_Image8KShownOnlyWhenExplicitlyPriced(t *testing.T) {
+	group8K, channel8K, catalog8K, channelDefault := 0.34, 0.35, 0.36, 0.2
+	catalog := func(intervals ...PricingInterval) *PricingService {
+		return &PricingService{pricingData: map[string]*ModelPriceEntry{
+			"custom-image": {
+				BillingMode: BillingModeImage, OutputCostPerImage: 0.1, OutputCostPerImageExplicit: true, Intervals: intervals,
+			},
+		}}
+	}
+	channel := func(intervals ...PricingInterval) *ChannelModelPricing {
+		return &ChannelModelPricing{BillingMode: BillingModeImage, PerRequestPrice: &channelDefault, Intervals: intervals}
+	}
+	interval := func(price *float64) PricingInterval {
+		return PricingInterval{TierLabel: ImageBillingSize8K, PerRequestPrice: price}
+	}
+	for name, tc := range map[string]struct {
+		pricing *PricingService
+		channel *ChannelModelPricing
+		group   AvailableGroupRef
+		want    float64
+	}{
+		"没有显式 8K 价":     {pricing: catalog()},
+		"渠道默认价不推出 8K":   {pricing: catalog(), channel: channel()},
+		"模型价格配了 8K":     {pricing: catalog(interval(&catalog8K)), want: catalog8K},
+		"渠道 8K 优先于模型价格": {pricing: catalog(interval(&catalog8K)), channel: channel(interval(&channel8K)), want: channel8K},
+		"分组 8K 优先于渠道": {
+			pricing: catalog(), channel: channel(interval(&channel8K)),
+			group: AvailableGroupRef{ImagePrice8K: &group8K}, want: group8K,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tiers := plazaTierMap(ResolvePlazaMediaPricing(tc.pricing, PlatformOpenAI, "custom-image", tc.channel, tc.group).ImageTiers)
+			require.Contains(t, tiers, ImageBillingSize4K)
+			got, shown := tiers[ImageBillingSize8K]
+			require.Equal(t, tc.want > 0, shown)
+			require.InDelta(t, tc.want, got, 1e-12)
+		})
+	}
+}

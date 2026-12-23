@@ -18,8 +18,11 @@ import (
 )
 
 const (
-	miniMaxInternationalHost         = "api.minimax.io"
-	miniMaxChinaHost                 = "api.minimaxi.com"
+	miniMaxInternationalHost = "api.minimax.io"
+	miniMaxChinaHost         = "api.minimaxi.com"
+	// miniMaxMainlandHost 是国内 M Plan 站点（upstream v0.2.32 起支持），额度查询走
+	// CNProviderQuotaService，不走旧 Token Plan remains 接口。
+	miniMaxMainlandHost              = "api.minimax.cn"
 	miniMaxNonStreamResponseMaxBytes = 2 << 20
 	// miniMaxQuotaRollbackTimeout 配额回滚的独立超时：回滚使用脱离请求取消的上下文，
 	// 客户端中途断开不能导致已预留的文本请求配额无法归还。
@@ -490,7 +493,7 @@ func buildMiniMaxChatCompletionsURL(account *Account) (string, error) {
 
 func validateMiniMaxUpstreamBaseURL(raw string) (string, error) {
 	return urlvalidator.ValidateHTTPURL(raw, false, urlvalidator.ValidationOptions{
-		AllowedHosts: []string{miniMaxInternationalHost, miniMaxChinaHost},
+		AllowedHosts: []string{miniMaxInternationalHost, miniMaxChinaHost, miniMaxMainlandHost},
 		AllowPrivate: false,
 	})
 }

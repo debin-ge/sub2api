@@ -41,7 +41,7 @@ export function isImageTokenField(field: string): boolean {
 /**
  * 每个计费方式可填的价格字段，与后端 `validatePayloadFieldsInBillingMode` 对齐。
  * 图片按张与按 token 二选一：
- * - image 档 = 按张：只有默认按张价（1K/2K/4K 档位价另行编辑）；
+ * - image 档 = 按张：只有默认按张价（1K/2K/4K/8K 档位价另行编辑）；
  * - token 档 = 文本 token 价 + 出图按 token 的两项价，不含按张价；
  * - video 档的价格全在 video_pricing 里。
  */
@@ -178,7 +178,7 @@ export type ModelPricePayload = Partial<Record<PriceField, number>> & {
 }
 
 export interface ModelPriceInterval {
-  tier_label: '1K' | '2K' | '4K'
+  tier_label: '1K' | '2K' | '4K' | '8K'
   per_request_price: number
 }
 

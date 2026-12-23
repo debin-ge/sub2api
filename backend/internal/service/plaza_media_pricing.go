@@ -28,7 +28,7 @@ type PlazaMediaPricing struct {
 }
 
 var (
-	plazaImageTiers = []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K}
+	plazaImageTiers = []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K, ImageBillingSize8K}
 	plazaVideoTiers = []string{VideoBillingResolution480P, VideoBillingResolution720P, VideoBillingResolution1080P}
 )
 
@@ -92,12 +92,16 @@ func plazaImagePricing(
 			ImagePrice1K: group.ImagePrice1K,
 			ImagePrice2K: group.ImagePrice2K,
 			ImagePrice4K: group.ImagePrice4K,
+			ImagePrice8K: group.ImagePrice8K,
 		},
 		ChannelRow:    channel,
 		ImageEndpoint: true,
 	}
 	out := PlazaMediaPricing{}
 	for _, tier := range plazaImageTiers {
+		if tier == ImageBillingSize8K && !plazaShows8K(pricing, platform, model, channel, group) {
+			continue
+		}
 		in.SizeTier = tier
 		plan, err := resolver.ResolveImageBilling(context.Background(), in)
 		if err != nil || plan == nil {
@@ -113,6 +117,33 @@ func plazaImagePricing(
 		}
 	}
 	return out
+}
+
+// plazaShows8K 决定是否展示 8K 档。绝大多数图片模型不支持 8K，只在分组、渠道或模型价格
+// 显式配了 8K 价、或模型官方有 8K 价时展示，不用按倍数推算出来的 8K 价误导用户。
+func plazaShows8K(pricing *PricingService, platform, model string, channel *ChannelModelPricing, group AvailableGroupRef) bool {
+	if validConfiguredPrice(group.ImagePrice8K) || isGeminiNanoBanana3Model(model) {
+		return true
+	}
+	if channel != nil && explicitChannelTierPrice(channel, ImageBillingSize8K) != nil {
+		return true
+	}
+	if pricing == nil {
+		return false
+	}
+	catalog := pricing.LookupModelPricingStrictForPlatforms(plazaPlatforms(platform), model)
+	return catalog != nil && explicitChannelTierPrice(&ChannelModelPricing{Intervals: catalog.Intervals}, ImageBillingSize8K) != nil
+}
+
+// explicitChannelTierPrice 只取渠道显式配置的同档位价，不回落到渠道默认按次价。
+func explicitChannelTierPrice(channel *ChannelModelPricing, tier string) *float64 {
+	for i := range channel.Intervals {
+		if strings.EqualFold(strings.TrimSpace(channel.Intervals[i].TierLabel), tier) &&
+			channel.Intervals[i].PerRequestPrice != nil {
+			return channel.Intervals[i].PerRequestPrice
+		}
+	}
+	return nil
 }
 
 func plazaPlatforms(platform string) []string {

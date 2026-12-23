@@ -12,7 +12,7 @@ import (
 )
 
 func TestOpenAIGatewayServiceRecordUsage_UnknownOutputImageSizeStaysUnsettled(t *testing.T) {
-	for _, outputSize := range []string{"8K", "8192x8192"} {
+	for _, outputSize := range []string{"16K", "16384x16384"} {
 		t.Run(outputSize, func(t *testing.T) {
 			usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
 			userRepo := &openAIRecordUsageUserRepoStub{}
@@ -59,7 +59,7 @@ func TestOpenAIGatewayServiceRecordUsage_UnknownOutputImageSizeStaysUnsettled(t 
 }
 
 func TestGatewayServiceRecordUsage_UnknownOutputImageSizeStaysUnsettled(t *testing.T) {
-	for _, outputSize := range []string{"8K", "8192x8192"} {
+	for _, outputSize := range []string{"16K", "16384x16384"} {
 		t.Run(outputSize, func(t *testing.T) {
 			usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
 			userRepo := &openAIRecordUsageUserRepoStub{}
@@ -129,7 +129,7 @@ func TestGatewayServiceHasResolvableImagePricing_UnknownExplicitTierCannotBorrow
 		false,
 		false,
 	))
-	for _, size := range []string{"8K", "8192x8192", "largest"} {
+	for _, size := range []string{"16K", "16384x16384", "largest"} {
 		require.False(t, svc.hasResolvableImagePricingForPlatforms(
 			context.Background(),
 			"priced-image-model",
@@ -169,7 +169,7 @@ func TestBillingRecoveryRunOnce_UnknownImageSizeDoesNotBorrowKnownTierOrDefaultP
 		}},
 	})
 
-	for _, outputSize := range []string{"8K", "8192x8192"} {
+	for _, outputSize := range []string{"16K", "16384x16384"} {
 		t.Run(outputSize, func(t *testing.T) {
 			log := pendingImageLog(930, model, outputSize)
 			log.APIKeyID = apiKeyID

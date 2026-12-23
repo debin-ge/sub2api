@@ -21,6 +21,7 @@ export const PLAZA_PRICING_DIMENSIONS = [
   'image1K',
   'image2K',
   'image4K',
+  'image8K',
   'video480p',
   'video720p',
   'video1080p'
@@ -38,7 +39,8 @@ type PlazaPricingDimensionMap<T> = Record<PlazaPricingDimension, T>
 export const PLAZA_IMAGE_TIER_DIMENSIONS = {
   '1K': 'image1K',
   '2K': 'image2K',
-  '4K': 'image4K'
+  '4K': 'image4K',
+  '8K': 'image8K'
 } as const satisfies Record<string, PlazaPricingDimension>
 
 /** 视频按秒档位（后端 tier 值）→ 聚合维度。 */
@@ -107,7 +109,7 @@ function independentRate(value: number | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 1
 }
 
-/** 图片按张结算使用的倍率：分组开启独立图片倍率时用图片倍率，否则用分组倍率。 */
+/** 出图（按张与图片 token）结算使用的倍率：分组开启独立图片倍率时用图片倍率，否则用分组倍率。 */
 export function imageTierRateMultiplier(group: UserAvailableGroup): number {
   return group.image_rate_independent === true
     ? independentRate(group.image_rate_multiplier)
@@ -130,6 +132,11 @@ function pricingRateMultipliers(
   const videoRate = videoTierRateMultiplier(group)
   if (pricing?.billing_mode === 'image') rates.perRequest = imageRate
   if (pricing?.billing_mode === 'video') rates.perRequest = videoRate
+  // 出图模型的图片 token 与按张同样用图片倍率；对话模型看图的图片输入仍用分组倍率。
+  if (classifyPricing(pricing) === 'image') {
+    rates.imageInput = imageRate
+    rates.imageOutput = imageRate
+  }
   for (const key of Object.values(PLAZA_IMAGE_TIER_DIMENSIONS)) rates[key] = imageRate
   for (const key of Object.values(PLAZA_VIDEO_TIER_DIMENSIONS)) rates[key] = videoRate
   return rates
@@ -258,6 +265,7 @@ function representativePricingRate(
     'image1K',
     'image2K',
     'image4K',
+    'image8K',
     'video480p',
     'video720p',
     'video1080p'

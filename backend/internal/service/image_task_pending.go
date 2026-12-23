@@ -26,6 +26,9 @@ type ImageTaskPendingStore interface {
 
 // ImageTaskTerminalStore atomically preserves the first terminal result and
 // releases its admission slot. It also supports older records without a lease.
+// The record's UploadClaim names the claim held by the caller: a stored claim
+// owned by another worker makes the call a no-op, and it is never persisted in
+// the terminal record.
 type ImageTaskTerminalStore interface {
 	FinishImageTask(context.Context, *ImageTaskRecord, time.Duration) error
 }

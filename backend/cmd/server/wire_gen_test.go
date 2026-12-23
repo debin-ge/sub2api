@@ -174,18 +174,21 @@ type applicationCleanupProbe struct {
 }
 
 func (p *applicationCleanupProbe) factory() cleanupFactory {
-	return func(runner *service.RadarRunner) func() {
+	return func(runner *service.RadarRunner) *AppLifecycle {
 		p.factoryCalls.Add(1)
 		p.mu.Lock()
 		p.runners = append(p.runners, runner)
 		p.mu.Unlock()
-		return func() {
-			p.cleanupCalls.Add(1)
-			if runner != nil {
-				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-				defer cancel()
-				_ = runner.Stop(ctx)
-			}
+		return &AppLifecycle{
+			StopBackground: func() {},
+			Cleanup: func() {
+				p.cleanupCalls.Add(1)
+				if runner != nil {
+					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+					defer cancel()
+					_ = runner.Stop(ctx)
+				}
+			},
 		}
 	}
 }
@@ -256,7 +259,7 @@ func cleanupRadarAggregatorFactory(
 	}
 }
 
-func cleanupWithRadarTestDependencies(rdb *redis.Client, radarRunner *service.RadarRunner) func() {
+func cleanupWithRadarTestDependencies(rdb *redis.Client, radarRunner *service.RadarRunner) *AppLifecycle {
 	cfg := &config.Config{}
 	oauthSvc := service.NewOAuthService(nil, nil)
 	openAIOAuthSvc := service.NewOpenAIOAuthService(nil, nil)
@@ -504,10 +507,11 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		nil, // openAIAutoReset
 		nil, // promptAudit
 		nil, // pluginManager
-	)(nil)
+	)(nil).Cleanup
 
 	require.NotPanics(t, func() {
 		cleanup()
+		cleanup() // idempotent across drain + final cleanup
 	})
 }
 
@@ -552,7 +556,7 @@ func TestProvideCleanupStopsRadarBeforeClosingRedis(t *testing.T) {
 		t.Fatal("Radar runner did not start")
 	}
 
-	cleanup := cleanupWithRadarTestDependencies(rdb, radarRunner)
+	cleanup := cleanupWithRadarTestDependencies(rdb, radarRunner).Cleanup
 	cleanupDone := make(chan struct{})
 	go func() {
 		cleanup()
@@ -586,6 +590,43 @@ func TestProvideCleanupStopsRadarBeforeClosingRedis(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	require.NoError(t, radarRunner.Stop(ctx), "cleanup must leave Radar runner stopped")
+}
+
+// A retiring worker stops fork-owned schedulers as soon as draining begins, while the
+// request-serving infrastructure (Redis) stays usable until the final cleanup.
+func TestLifecycleStopBackgroundStopsRadarAndKeepsRedisOpen(t *testing.T) {
+	miniRedis := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: miniRedis.Addr()})
+	fetcher := &cleanupRadarBlockingFetcher{
+		started:  make(chan struct{}),
+		canceled: make(chan struct{}),
+		release:  make(chan struct{}),
+	}
+	close(fetcher.release)
+	radarRunner, err := service.NewRadarRunner(
+		cleanupRadarConfig(),
+		&cleanupRadarRepositoryStub{},
+		[]service.RadarFetcher{fetcher},
+		cleanupRadarAggregator(t, cleanupRadarConfig(), &cleanupRadarRepositoryStub{}),
+		cleanupRadarRuntimeGate(true),
+	)
+	require.NoError(t, err)
+	radarRunner.Start()
+	select {
+	case <-fetcher.started:
+	case <-time.After(time.Second):
+		t.Fatal("Radar runner did not start")
+	}
+
+	lifecycle := cleanupWithRadarTestDependencies(rdb, radarRunner)
+	lifecycle.StopBackground()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	require.NoError(t, radarRunner.Stop(ctx), "StopBackground must leave Radar runner stopped")
+	require.NoError(t, rdb.Ping(ctx).Err(), "Redis must stay open while requests drain")
+
+	lifecycle.Cleanup()
+	require.Error(t, rdb.Ping(ctx).Err(), "final cleanup closes Redis")
 }
 
 func TestProvideApplicationRollsBackWhenRunnerBudgetIsIncompatible(t *testing.T) {
@@ -683,6 +724,8 @@ func TestProvideApplicationDisabledSucceedsWithoutScheduling(t *testing.T) {
 	require.NotNil(t, app)
 	require.Same(t, httpServer, app.Server)
 	require.NotNil(t, app.Cleanup)
+	require.NotNil(t, app.Lifecycle)
+	require.NotNil(t, app.Lifecycle.StopBackground)
 	require.NotNil(t, probe.runner())
 	require.Equal(t, int32(1), probe.factoryCalls.Load())
 	require.Zero(t, probe.cleanupCalls.Load())
