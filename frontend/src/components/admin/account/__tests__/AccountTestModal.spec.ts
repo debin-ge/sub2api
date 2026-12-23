@@ -119,6 +119,21 @@ describe('AccountTestModal', () => {
     vi.restoreAllMocks()
   })
 
+  it.each([
+    [true, true],
+    [undefined, false]
+  ])('openai 模型 image_test=%s 时提示词输入框显示为 %s', async (imageTest, expected) => {
+    getAvailableModels.mockResolvedValue([
+      { id: 'doubao-seedream-5-0-pro', display_name: 'doubao-seedream-5-0-pro', image_test: imageTest }
+    ])
+    const wrapper = mountModal({ id: 7, name: 'Ark', platform: 'openai', type: 'apikey', status: 'active' })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+
+    expect(wrapper.find('textarea.textarea-stub').exists()).toBe(expected)
+    expect(wrapper.text().includes('admin.accounts.imageTestMode')).toBe(expected)
+  })
+
   it('gemini 图片模型测试会携带提示词并渲染图片预览', async () => {
     const wrapper = mountModal()
     await wrapper.setProps({ show: true })

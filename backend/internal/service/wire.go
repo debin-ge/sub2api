@@ -423,6 +423,7 @@ func ProvideAccountTestService(
 	)
 	service.agentIdentityWS = openAIGatewayService
 	service.SetOpenAIGatewayService(openAIGatewayService)
+	service.SetPricingService(openAIGatewayService.modelPricingService())
 	service.SetSettingService(settingService)
 	service.SetPluginManager(pluginManager)
 	service.SetVideoCapabilityProbe(videoCapabilityProbe)

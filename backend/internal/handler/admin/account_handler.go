@@ -3384,7 +3384,7 @@ func (h *AccountHandler) GetAvailableModels(c *gin.Context) {
 
 	switch service.CanonicalCNPlatform(account.Platform) {
 	case service.PlatformOpenAI:
-		response.Success(c, buildOpenAIAdminModels(modelIDs))
+		response.Success(c, h.openAIAccountTestModels(account, buildOpenAIAdminModels(modelIDs)))
 	case service.PlatformGemini:
 		response.Success(c, buildGeminiAdminModels(modelIDs))
 	case service.PlatformGrok:
@@ -3654,6 +3654,23 @@ func buildOpenAIAdminModels(modelIDs []string) []openai.Model {
 		})
 	}
 	return models
+}
+
+// openAIAccountTestModel 是测试弹窗的模型选项；ImageTest 表示测试连接会走图片接口。
+type openAIAccountTestModel struct {
+	openai.Model
+	ImageTest bool `json:"image_test,omitempty"`
+}
+
+func (h *AccountHandler) openAIAccountTestModels(account *service.Account, models []openai.Model) []openAIAccountTestModel {
+	out := make([]openAIAccountTestModel, 0, len(models))
+	for _, model := range models {
+		out = append(out, openAIAccountTestModel{
+			Model:     model,
+			ImageTest: h.accountTestService.UsesOpenAIImageTest(account, model.ID),
+		})
+	}
+	return out
 }
 
 func buildGeminiAdminModels(modelIDs []string) []geminicli.Model {

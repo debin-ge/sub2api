@@ -1161,6 +1161,8 @@ export interface ClaudeModel {
   type: string
   display_name: string
   created_at: string
+  /** 账号测试弹窗：后端按模型名与图片计费配置判定，测试连接会走图片接口。 */
+  image_test?: boolean
 }
 
 export interface Proxy {

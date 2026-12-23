@@ -446,9 +446,9 @@ const supportsGeminiImageTest = computed(() => {
 })
 
 const supportsOpenAIImageTest = computed(() => {
-  const modelID = selectedModelId.value.toLowerCase()
-  if (!modelID.startsWith('gpt-image-')) return false
-  return props.account?.platform === 'openai'
+  if (props.account?.platform !== 'openai') return false
+  if (selectedModelId.value.toLowerCase().startsWith('gpt-image-')) return true
+  return availableModels.value.some((m) => m.id === selectedModelId.value && m.image_test === true)
 })
 
 const isGrokImageModel = (id: string) => {
