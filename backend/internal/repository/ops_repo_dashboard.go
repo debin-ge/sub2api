@@ -60,6 +60,9 @@ func (r *opsRepository) GetDashboardOverview(ctx context.Context, filter *servic
 	return overview, nil
 }
 
+// queryOutputTPS measures the generation phase: the first-token wait is excluded,
+// and records without a first-token time use the total duration. Keep it aligned
+// with formatUsageOutputRate in frontend/src/utils/latencyHealth.ts.
 func (r *opsRepository) queryOutputTPS(ctx context.Context, filter *service.OpsDashboardFilter) (*service.OpsOutputTPS, error) {
 	join, where, args, _ := buildUsageWhere(filter, filter.StartTime.UTC(), filter.EndTime.UTC(), 1)
 	query := `
@@ -70,11 +73,12 @@ SELECT
  AVG(output_tps),
  COUNT(*)
 FROM (
- SELECT ul.output_tokens * 1000.0 / NULLIF(ul.duration_ms, 0) AS output_tps
+ SELECT ul.output_tokens * 1000.0 / NULLIF(ul.duration_ms - COALESCE(ul.first_token_ms, 0), 0) AS output_tps
  FROM usage_logs ul
  ` + join + `
  ` + where + `
  AND ul.output_tokens > 0 AND ul.duration_ms > 0
+ AND ul.duration_ms - COALESCE(ul.first_token_ms, 0) > 0
  AND ul.image_count = 0 AND ul.image_output_tokens = 0
  AND COALESCE(ul.billing_mode, '') <> 'image'
  ` + fmt.Sprintf("AND ul.request_type IN (%d, %d, %d, %d)",

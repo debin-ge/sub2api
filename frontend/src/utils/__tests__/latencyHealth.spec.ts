@@ -28,16 +28,26 @@ describe('formatUsageOutputRate', () => {
   const row = {
     output_tokens: 1000,
     duration_ms: 20_000,
+    first_token_ms: null,
     image_count: 0,
     image_output_tokens: 0,
     billing_mode: 'token',
   }
 
   it.each(['sync', 'stream', 'ws_v2', 'cyber', undefined] as const)(
-    'uses total duration for %s requests', (request_type) => {
+    'uses total duration for %s requests without a first-token time', (request_type) => {
       expect(formatUsageOutputRate({ ...row, request_type })).toBe('50.0 tok/s')
     }
   )
+
+  it('excludes the first-token wait from the duration', () => {
+    expect(formatUsageOutputRate({ ...row, first_token_ms: 10_000 })).toBe('100.0 tok/s')
+    expect(formatUsageOutputRate({ ...row, output_tokens: 41, duration_ms: 5910, first_token_ms: 5170 })).toBe('55.4 tok/s')
+  })
+
+  it.each([20_000, 20_001, NaN])('does not invent a rate when first token %s leaves no generation time', (first_token_ms) => {
+    expect(formatUsageOutputRate({ ...row, first_token_ms })).toBe('—')
+  })
 
   it('rounds to one decimal place', () => {
     expect(formatUsageOutputRate({ ...row, output_tokens: 101, duration_ms: 3000 })).toBe('33.7 tok/s')

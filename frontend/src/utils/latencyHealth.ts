@@ -70,9 +70,10 @@ export const LATENCY_BAR_TO_CLASSES: Record<LatencySeverity, string> = {
   critical: 'to-red-500',
 }
 
-// 与运维 Token 请求统计一致：使用完整耗时，输出可能包含推理 Token。
+// 生成阶段速率：从总耗时中扣除首字等待；无首字数据（如非流式）时按总耗时计算。输出可能包含推理 Token。
+// 与运维面板的单次输出 TPS（后端 queryOutputTPS）口径一致，修改时需同步。
 export const formatUsageOutputRate = (row: Pick<UsageLog,
-  'output_tokens' | 'duration_ms' | 'image_count' | 'image_output_tokens' | 'billing_mode' | 'request_type'
+  'output_tokens' | 'duration_ms' | 'first_token_ms' | 'image_count' | 'image_output_tokens' | 'billing_mode' | 'request_type'
 >): string => {
   const { output_tokens: outputTokens, duration_ms: durationMs } = row
   if (row.image_count > 0 || row.image_output_tokens > 0 || row.billing_mode === 'image'
@@ -81,5 +82,7 @@ export const formatUsageOutputRate = (row: Pick<UsageLog,
     || durationMs == null || !Number.isFinite(durationMs) || durationMs <= 0) {
     return '—'
   }
-  return `${(outputTokens * 1000 / durationMs).toFixed(1)} tok/s`
+  const generationMs = durationMs - (row.first_token_ms ?? 0)
+  if (!Number.isFinite(generationMs) || generationMs <= 0) return '—'
+  return `${(outputTokens * 1000 / generationMs).toFixed(1)} tok/s`
 }
